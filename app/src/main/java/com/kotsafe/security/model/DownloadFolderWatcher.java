@@ -167,14 +167,15 @@ public class DownloadFolderWatcher {
 
             SecurityBlocklistManager secBl = SecurityBlocklistManager.getInstance(mContext);
             boolean isMalicious = false;
+            boolean isBloomCandidate = false;
             String reason = null;
 
             if (secBl != null && (secBl.isFastBlocked(sha256) || secBl.isHashBlocked(sha256))) {
                 isMalicious = true;
                 reason = "Known Malicious Signature (Threat Feed)";
             } else if (OfflineMalwareBloomFilter.getInstance(mContext).mightContain(sha256)) {
-                isMalicious = true;
-                reason = "Known Malicious Hash (Offline Bloom Filter)";
+                isBloomCandidate = true;
+                reason = "Suspicious Hash Candidate (Offline Bloom Pre-Filter)";
             }
 
             // Also check YARA rules on APK or scripts
@@ -246,6 +247,33 @@ public class DownloadFolderWatcher {
                         sha256,
                         "MALICIOUS FILE",
                         95,
+                        "KotSafe Sideload Guard"
+                );
+            } else if (isBloomCandidate) {
+                Log.i(TAG, "SUSPICIOUS DOWNLOAD CANDIDATE: " + file.getName() + " -> " + reason);
+
+                AlertStore.getInstance(mContext).add(
+                        AlertRecord.Severity.MEDIUM,
+                        AlertRecord.AlertType.SMARTSCREEN,
+                        "Suspicious Download: " + file.getName(),
+                        "Downloaded file matches threat intelligence pre-filter heuristic (" + reason + "). Antivirus scan recommended before opening.",
+                        file.getName()
+                );
+
+                SecurityNotificationHub.getInstance(mContext).postThreatAlert(
+                        "Suspicious Download: " + file.getName(),
+                        file.getAbsolutePath(),
+                        "Pre-Filter Triage Candidate",
+                        "SUSPICIOUS",
+                        "FILE",
+                        file.getAbsolutePath()
+                );
+
+                SmartScreenManager.getInstance(mContext).showSuspiciousWarning(
+                        file.getName(),
+                        sha256,
+                        "SUSPICIOUS FILE",
+                        60,
                         "KotSafe Sideload Guard"
                 );
             }

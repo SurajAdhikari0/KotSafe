@@ -1,22 +1,28 @@
 # Current State
-## Update — 19 November 2026, Antigravity (T023)
+## Update — 19 November 2026, Antigravity (T024)
 
-- Task T023 completed: Display settings customization for homepage components and bottom navigation bar.
-- Added new "Display" settings screen under Settings (`SettingsActivity`) with preference categories for Security Posture Indicators, Security Workbench Quick Tools, and P2P Mesh & Navigation.
-- Implemented responsive layout adaptation in `StatusFragment.java` and `MainActivity.java` so disabling components adjusts remaining elements without blank gaps, and disabling P2P nav tab dynamically scales bottom navigation across 4 items.
-- Default visual design is 100% pixel-identical to original layout when all switches are enabled.
-- Unit tests added and verified (`DisplayCustomizationTest.java`, 32/32 tests passing).
-- APK assembled and verified live on physical Android device (`7f55c189`).
+- Task T024 completed: Fix Bloom Filter false-positive enforcement and demote probabilistic hits to triage/suspicious candidates.
+- Remediated finding F01 from engineering audit:
+  - In `AntivirusScanEngine.java`: probabilistic Bloom filter matches demoted from automatic `THREAT_MALICIOUS` to `THREAT_SUSPICIOUS` triage candidate. Stopped automatic permanent SQLite block insertion (`sigDb.blockHash`) on Bloom-only hits. Exact matches in `BuiltInThreatSignatureCatalog` remain authoritative `THREAT_MALICIOUS`.
+  - In `SecurityBlocklistManager.java`: removed probabilistic Bloom filter lookups from `isHashBlocked()` and `isFastBlocked()`. Confirmed blocks are strictly authoritative rules in `SecurityRulesDb`. Added `isHashProbableThreat()` for advisory triage.
+  - In `DownloadFolderWatcher.java`: demoted Bloom hits from hard "Known Malicious Signature" blocks to advisory `SUSPICIOUS` triage candidates with medium severity alert.
+- Verification: Added `BloomFilterTriagePolicyTest.java` (passed). Full test suite `./gradlew testStandardDebugUnitTest` passed (32/32 tasks). Assembled `./gradlew assembleStandardDebug` cleanly.
 
-Last updated: 2026-11-19 21:15 IST by Antigravity
+Last updated: 2026-11-19 23:33 IST by Antigravity
 
 ## Goal right now
-Task T023 completed: Display settings customization feature implemented and verified.
+Task T024 completed: Bloom Filter false-positive enforcement hardened and verified.
 
 ## In Progress
-None. All tasks through T023 completed and verified.
+None. All tasks through T024 completed and verified.
 
 ## Stopped at
+- Completed Task T024:
+  - Demoted probabilistic Bloom filter hits from irreversible malware blocks to `THREAT_SUSPICIOUS` triage candidates in `AntivirusScanEngine.java`.
+  - Removed Bloom filter false-positive triggers from `SecurityBlocklistManager.isHashBlocked` and `isFastBlocked`.
+  - Added `isHashProbableThreat` for advisory pre-filtering.
+  - Hardened `DownloadFolderWatcher.java` to distinguish between verified threat feed signatures and Bloom filter candidates.
+  - Added unit test `BloomFilterTriagePolicyTest.java` and verified zero false-positive block rules.
 - Completed Task T023:
   - Created new Display preference category:
     - Added `ic_cat_display.xml` squircle gradient vector icon with monitor/display glyph.

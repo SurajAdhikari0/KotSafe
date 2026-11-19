@@ -567,9 +567,9 @@ public class AntivirusScanEngine {
 
                             BuiltInThreatSignatureCatalog.SignatureRule builtInRule = BuiltInThreatSignatureCatalog.lookup(sha256);
                             boolean isBloomHit = !isSys && !isSelf && OfflineMalwareBloomFilter.getInstance(context).mightContain(sha256);
-                            if (!isSys && !isSelf && (builtInRule != null || isBloomHit)) {
+                            if (!isSys && !isSelf && builtInRule != null) {
                                 entry.threatStatus = FileHashEntry.THREAT_MALICIOUS;
-                                String reason = builtInRule != null ? (builtInRule.family + " — " + builtInRule.reason) : "Threat Intelligence Hash Match (Offline Bloom Filter)";
+                                String reason = builtInRule.family + " — " + builtInRule.reason;
                                 entry.threatDetails = "[Threat Intelligence] " + reason;
                                 result.threatsDetected++;
                                 result.threatItemsCount++;
@@ -580,6 +580,12 @@ public class AntivirusScanEngine {
                             } else if (isSelf) {
                                 entry.threatStatus = FileHashEntry.THREAT_CLEAN;
                                 entry.threatDetails = "Authorized KotSafe Sentinel Application";
+                            } else if (isBloomHit) {
+                                // Probabilistic pre-filter candidate: flag as SUSPICIOUS for triage/secondary verification.
+                                // Do not write a permanent SQLite block rule without verified signature or cloud confirmation.
+                                entry.threatStatus = FileHashEntry.THREAT_SUSPICIOUS;
+                                entry.threatDetails = "[Threat Intelligence] Suspicious Hash Pre-Filter (Probabilistic Match — Cloud Verification Recommended)";
+                                result.threatItemsCount++;
                             } else if (AppTrustEvaluator.VERDICT_MALICIOUS.equals(assessment.verdict)) {
                                 entry.threatStatus = FileHashEntry.THREAT_MALICIOUS;
                                 entry.threatDetails = assessment.userExplanation;
@@ -1730,10 +1736,14 @@ public class AntivirusScanEngine {
 
                                 BuiltInThreatSignatureCatalog.SignatureRule builtInRule = BuiltInThreatSignatureCatalog.lookup(sha256);
                                 boolean isBloomHit = OfflineMalwareBloomFilter.getInstance(context).mightContain(sha256);
-                                if (builtInRule != null || isBloomHit) {
+                                if (builtInRule != null) {
                                     entry.threatStatus = FileHashEntry.THREAT_MALICIOUS;
-                                    String reason = builtInRule != null ? (builtInRule.family + " — " + builtInRule.reason) : "Threat Intelligence Hash Match (Offline Bloom Filter)";
+                                    String reason = builtInRule.family + " — " + builtInRule.reason;
                                     entry.threatDetails = "[Threat Intelligence] " + reason;
+                                } else if (isBloomHit) {
+                                    // Probabilistic pre-filter candidate: flag as SUSPICIOUS for triage/secondary verification
+                                    entry.threatStatus = FileHashEntry.THREAT_SUSPICIOUS;
+                                    entry.threatDetails = "[Threat Intelligence] Suspicious Hash Pre-Filter (Probabilistic Match — Cloud Verification Recommended)";
                                 } else if (yaraEngine != null) {
                                     List<YaraRuleEngine.YaraMatch> matches = yaraEngine.scanFile(f);
                                     if (!matches.isEmpty()) {

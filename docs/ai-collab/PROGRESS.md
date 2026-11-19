@@ -2,6 +2,21 @@
 
 Short updates from each AI or contributor.
 
+## 2026-11-19 23:33 IST | Antigravity | Task T024 Complete: Bloom Filter False-Positive Hardening & Triage Policy
+
+- **Completed Task:** T024 [done] Fix Bloom Filter false-positive enforcement: demote probabilistic hits to SUSPICIOUS triage and prevent automatic hash blocking.
+- **Remediated Finding F01**:
+  - `app/src/main/java/com/kotsafe/security/model/AntivirusScanEngine.java`: Bloom filter hits demoted to `THREAT_SUSPICIOUS` triage candidates with secondary verification recommended; stopped writing permanent SQLite block rules on Bloom matches alone. Exact signature hits from `BuiltInThreatSignatureCatalog` remain authoritative `THREAT_MALICIOUS`.
+  - `app/src/main/java/com/kotsafe/security/model/SecurityBlocklistManager.java`: Removed Bloom filter lookups from `isHashBlocked()` and `isFastBlocked()`. Added `isHashProbableThreat()` for non-enforcing triage lookups.
+  - `app/src/main/java/com/kotsafe/security/model/DownloadFolderWatcher.java`: Demoted Bloom filter matches on downloaded files to `SUSPICIOUS` triage candidate alerts (`Severity.MEDIUM`, `AlertType.SMARTSCREEN`).
+  - `app/src/test/java/com/kotsafe/security/model/BloomFilterTriagePolicyTest.java`: Added unit test validating zero automatic block persistence and correct separation between probable threat triage and confirmed blocks.
+- **Actual Tests Run & Passed:**
+  - `BloomFilterTriagePolicyTest.java`: 2/2 passed.
+  - Android Unit Tests: `./gradlew testStandardDebugUnitTest` passed (32 actionable tasks, BUILD SUCCESSFUL).
+  - APK Assembly: `./gradlew assembleStandardDebug` passed (48 actionable tasks, BUILD SUCCESSFUL).
+- **Next:** Proceed to next engineering priority (e.g. F03/F04 Firestore rules or F05 Dashboard command schema).
+
+
 ## 2026-11-19 21:15 IST | Antigravity | Task T023 Complete: Display Settings Customization for Homepage & Navigation
 
 - **Completed Task:** T023 [done] Implement Display settings feature for customizable homepage pills, workbench action buttons, P2P mesh card, and responsive bottom navbar P2P tab.
@@ -482,3 +497,7 @@ Created ENGINEERING_IMPLEMENTATION_PLAN_2026-11-19.md with baseline commits, 15 
 ## 2026-11-19 21:13 IST | Antigravity | Task completed: T023
 
 Implement Display settings feature for customizable homepage pills, workbench action buttons, P2P mesh card, and responsive bottom navbar P2P tab
+
+## 2026-11-19 23:33 IST | Antigravity | Task completed: T024
+
+Fix Bloom Filter false-positive enforcement: demote probabilistic hits to SUSPICIOUS triage and prevent automatic hash blocking

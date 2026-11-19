@@ -205,5 +205,14 @@
     "status": "done",
     "created": "2026-11-19 20:57 IST",
     "updated": "2026-11-19 21:13 IST"
+  },
+  {
+    "id": "T024",
+    "title": "Fix Bloom Filter false-positive enforcement: demote probabilistic hits to SUSPICIOUS triage and prevent automatic hash blocking",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-11-19 23:11 IST",
+    "updated": "2026-11-19 23:33 IST"
   }
 ]

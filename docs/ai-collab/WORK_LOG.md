@@ -16,6 +16,30 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-11-19 23:33 | Antigravity
+- **My prompt:** Implement Task T024 to remediate engineering finding F01: Demote Bloom filter probabilistic hits from hard MALICIOUS verdicts to SUSPICIOUS triage candidates and prevent automatic hash blocking.
+- **Plan:**
+  1. In `AntivirusScanEngine.java`, demote Bloom filter hits to `THREAT_SUSPICIOUS` triage candidate; stop automatic SQLite block insertion (`sigDb.blockHash`). Retain exact matches from `BuiltInThreatSignatureCatalog` as `THREAT_MALICIOUS`.
+  2. In `SecurityBlocklistManager.java`, remove Bloom filter lookups from `isHashBlocked()` and `isFastBlocked()`. Add `isHashProbableThreat()` for advisory triage.
+  3. In `DownloadFolderWatcher.java`, demote Bloom filter matches to `SUSPICIOUS` triage candidate alerts (`Severity.MEDIUM`, `AlertType.SMARTSCREEN`).
+  4. Write `BloomFilterTriagePolicyTest.java` verifying zero false-positive block persistence.
+  5. Run unit tests (`./gradlew testStandardDebugUnitTest`) and assemble APK (`./gradlew assembleStandardDebug`).
+- **Changes:**
+  - `app/src/main/java/com/kotsafe/security/model/AntivirusScanEngine.java`: Bloom filter matches demoted to `THREAT_SUSPICIOUS` with triage explanation; stopped writing permanent block rules.
+  - `app/src/main/java/com/kotsafe/security/model/SecurityBlocklistManager.java`: Removed Bloom filter from `isFastBlocked()` and `isHashBlocked()`. Added `isHashProbableThreat()`.
+  - `app/src/main/java/com/kotsafe/security/model/DownloadFolderWatcher.java`: Distinguish between confirmed threat feed signatures and Bloom filter triage candidates.
+  - `app/src/test/java/com/kotsafe/security/model/BloomFilterTriagePolicyTest.java`: Added unit test.
+  - `docs/ai-collab/TASKS.json`: Completed Task T024.
+  - `docs/ai-collab/CURRENT_STATE.md`: Updated current state.
+  - `docs/ai-collab/PROGRESS.md`: Added progress record.
+- **Result:**
+  - `BloomFilterTriagePolicyTest.java`: 2/2 passed.
+  - `./gradlew testStandardDebugUnitTest`: BUILD SUCCESSFUL (all 32 actionable tasks passed).
+  - `./gradlew assembleStandardDebug`: BUILD SUCCESSFUL.
+- **Stopped at:** Task T024 completed and verified.
+- **Next:** Ready for next engineering phase or remote git push.
+
+
 ### 2026-11-19 21:15 | Antigravity
 - **My prompt:** Create a proper new feature on Settings called Display where user can enable/disable homepage features (firewall on, antivirus armed, soc and ML armed, ai asked, p2p mesh ready, vpn only off, app rules, http log, app gate, pcap logs, p2p encrypted mesh) and bottom navbar P2P tab, preserving the design when all features are enabled and responsively adapting layout when items are toggled.
 - **Plan:**

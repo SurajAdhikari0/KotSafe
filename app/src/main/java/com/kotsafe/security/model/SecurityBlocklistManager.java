@@ -150,10 +150,6 @@ public class SecurityBlocklistManager {
         if (isLocalOrConnectedDeviceIp(val) && !mFastBlocked.contains(val)) return false;
         if (mFastBlocked.contains(val)) return true;
         if (isKnownMalwareC2(val)) return true;
-        // Fast-path offline bloom filter check if value is a 64-character SHA-256 hex string
-        if (val.length() == 64 && OfflineMalwareBloomFilter.getInstance(mContext).mightContain(val)) {
-            return true;
-        }
         // Check subdomain hierarchy (e.g. sub.vegamoviess.foo -> vegamoviess.foo)
         int dot = val.indexOf('.');
         while (dot > 0 && dot < val.length() - 1) {
@@ -1005,12 +1001,18 @@ public class SecurityBlocklistManager {
         if (mRulesDb.isWhitelisted(hash)) return false;
         if (isSystemWhitelisted(hash)) return false;
         SecurityRulesDb.SecurityRule rule = mRulesDb.findBlockRule(hash);
-        if (rule != null && rule.enabled) return true;
-        // Fast offline bloom filter check (50,000+ threat hashes in RAM)
-        if (OfflineMalwareBloomFilter.getInstance(mContext).mightContain(hash)) {
-            return true;
-        }
-        return false;
+        return rule != null && rule.enabled;
+    }
+
+    /**
+     * Triage pre-filter candidate check using in-memory probabilistic Bloom filter.
+     * Note: This is an advisory candidate check (<0.8% FPR), NOT an authoritative block rule.
+     */
+    public boolean isHashProbableThreat(String hash) {
+        if (hash == null || hash.isEmpty()) return false;
+        if (mRulesDb.isWhitelisted(hash)) return false;
+        if (isSystemWhitelisted(hash)) return false;
+        return OfflineMalwareBloomFilter.getInstance(mContext).mightContain(hash);
     }
 
     /**
