@@ -6,7 +6,7 @@
   - In `AntivirusScanEngine.java`: probabilistic Bloom filter matches demoted from automatic `THREAT_MALICIOUS` to `THREAT_SUSPICIOUS` triage candidate. Stopped automatic permanent SQLite block insertion (`sigDb.blockHash`) on Bloom-only hits. Exact matches in `BuiltInThreatSignatureCatalog` remain authoritative `THREAT_MALICIOUS`.
   - In `SecurityBlocklistManager.java`: removed probabilistic Bloom filter lookups from `isHashBlocked()` and `isFastBlocked()`. Confirmed blocks are strictly authoritative rules in `SecurityRulesDb`. Added `isHashProbableThreat()` for advisory triage.
   - In `DownloadFolderWatcher.java`: demoted Bloom hits from hard "Known Malicious Signature" blocks to advisory `SUSPICIOUS` triage candidates with medium severity alert.
-- Verification: Added `BloomFilterTriagePolicyTest.java` (passed). Full test suite `./gradlew testStandardDebugUnitTest` passed (32/32 tasks). Assembled `./gradlew assembleStandardDebug` cleanly.
+- Verification: Added `BloomFilterTriagePolicyTest.java` (passed). Full test suite `./gradlew testStandardDebugUnitTest` passed (32/32 tasks). Assembled `./gradlew assembleStandardDebug` cleanly. Installed and verified live on physical test device (`7f55c189`), process running smoothly (PID 4805).
 
 Last updated: 2026-11-19 23:33 IST by Antigravity
 

@@ -36,6 +36,7 @@
   - `BloomFilterTriagePolicyTest.java`: 2/2 passed.
   - `./gradlew testStandardDebugUnitTest`: BUILD SUCCESSFUL (all 32 actionable tasks passed).
   - `./gradlew assembleStandardDebug`: BUILD SUCCESSFUL.
+  - Deployed to connected test device (`7f55c189`): Streamed install successful, launched `MainActivity` (PID 4805). Verified clean startup with zero runtime errors.
 - **Stopped at:** Task T024 completed and verified.
 - **Next:** Ready for next engineering phase or remote git push.
 
