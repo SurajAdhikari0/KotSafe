@@ -169,5 +169,14 @@
     "status": "done",
     "created": "2026-11-19 15:52 IST",
     "updated": "2026-11-19 16:00 IST"
+  },
+  {
+    "id": "T020",
+    "title": "Fix P2P bidirectional routing, auto-start VPN client tunnel, prevent room collision, and enforce mutual exclusivity between Host and Client modes in P2P Hub and Home",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-11-19 16:51 IST",
+    "updated": "2026-11-19 18:49 IST"
   }
 ]

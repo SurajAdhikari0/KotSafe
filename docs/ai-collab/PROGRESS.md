@@ -438,3 +438,7 @@ Restored .env, installed Composer dependencies, cached Laravel configuration, an
 ## 2026-11-18 11:38 IST | Antigravity | Task completed: T014
 
 Implemented z9-style On-Device ML Classifier and dynamic rule sync for offline protection
+
+## 2026-11-19 18:49 IST | Antigravity | Task completed: T020
+
+Fix P2P bidirectional routing, auto-start VPN client tunnel, prevent room collision, and enforce mutual exclusivity between Host and Client modes in P2P Hub and Home

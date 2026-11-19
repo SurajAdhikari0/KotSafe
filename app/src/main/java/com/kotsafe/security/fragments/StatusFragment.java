@@ -575,15 +575,7 @@ public class StatusFragment extends Fragment implements AppStateListener, MenuPr
 
         if (mCardPersonalGateway != null) {
             AnimUtils.attachSpringTouch(mCardPersonalGateway);
-            mCardPersonalGateway.setOnClickListener(v -> {
-                if (!com.kotsafe.security.model.KotSafeUserManager.isUserAuthenticated(requireContext())) {
-                    com.kotsafe.security.model.KotSafeUserManager.redirectToLoginWithNotice(requireActivity(), "P2P Exit Gateway");
-                    return;
-                }
-                Intent intent = new Intent(requireContext(), SettingsActivity.class);
-                intent.putExtra(SettingsActivity.TARGET_PREF_EXTRA, "p2p_exit_node_settings");
-                startActivity(intent);
-            });
+            mCardPersonalGateway.setOnClickListener(v -> openP2PHub());
         }
 
         View btnP2pConfigure = view.findViewById(R.id.btn_p2p_configure);

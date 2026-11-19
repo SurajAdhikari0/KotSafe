@@ -285,6 +285,17 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
         mExitEnabled.setOnPreferenceChangeListener((preference, newValue) -> {
             boolean enabled = (boolean) newValue;
             if (enabled) {
+                if (prefs.getBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false)) {
+                    Context ctx = getSafeContext();
+                    if (ctx != null) {
+                        new AlertDialog.Builder(ctx)
+                                .setTitle("Client Routing Active")
+                                .setMessage("Peer Gateway Client routing is currently active. Please turn off Client routing before hosting an Exit Node.")
+                                .setPositiveButton(android.R.string.ok, null)
+                                .show();
+                    }
+                    return false;
+                }
                 if (!com.kotsafe.security.model.KotSafeUserManager.isUserAuthenticated(requireContext())) {
                     com.kotsafe.security.model.KotSafeUserManager.redirectToLoginWithNotice(requireActivity(), "Exit Node Hosting");
                     return false;
@@ -349,6 +360,17 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
         mClientEnabled.setOnPreferenceChangeListener((preference, newValue) -> {
             boolean enabled = (boolean) newValue;
             if (enabled) {
+                if (prefs.getBoolean(GatewayPreferenceKeys.EXIT_ENABLED, false)) {
+                    Context ctx = getSafeContext();
+                    if (ctx != null) {
+                        new AlertDialog.Builder(ctx)
+                                .setTitle("Exit Node Hosting Active")
+                                .setMessage("Exit Node Hosting is currently active. Please turn off Exit Node Hosting before routing client traffic.")
+                                .setPositiveButton(android.R.string.ok, null)
+                                .show();
+                    }
+                    return false;
+                }
                 if (!com.kotsafe.security.model.KotSafeUserManager.isUserAuthenticated(requireContext())) {
                     com.kotsafe.security.model.KotSafeUserManager.redirectToLoginWithNotice(requireActivity(), "P2P Client Gateway");
                     return false;
@@ -649,25 +671,23 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
     }
 
     private void enableExitNodeHosting(SharedPreferences prefs) {
-        String bundleUri = prefs.getString(GatewayPreferenceKeys.PAIRING_BUNDLE, "");
-        if (!bundleUri.isEmpty()) {
+        String hostBundleUri = prefs.getString(GatewayPreferenceKeys.HOST_PAIRING_BUNDLE, "");
+        if (hostBundleUri.isEmpty()) {
+            hostBundleUri = prefs.getString(GatewayPreferenceKeys.PAIRING_BUNDLE, "");
+        }
+        if (!hostBundleUri.isEmpty()) {
             try {
-                SecurePairingBundle parsed = SecurePairingBundle.parse(bundleUri);
+                SecurePairingBundle parsed = SecurePairingBundle.parse(hostBundleUri);
                 if (parsed != null && parsed.room != null) {
-                    String curToken = prefs.getString(Prefs.PREF_P2P_BACKEND_PAIRING, "");
-                    if (curToken.isEmpty()) {
-                        prefs.edit().putString(Prefs.PREF_P2P_BACKEND_PAIRING, "host_" + parsed.room).apply();
-                    }
+                    prefs.edit()
+                            .putString(GatewayPreferenceKeys.HOST_PAIRING_BUNDLE, hostBundleUri)
+                            .putString(GatewayPreferenceKeys.HOST_BACKEND_PAIRING_TOKEN, "host_" + parsed.room)
+                            .apply();
                 }
             } catch (Exception ignored) {}
         }
         prefs.edit().putBoolean(GatewayPreferenceKeys.EXIT_ENABLED, true).apply();
         checkBatteryOptimizationsForExitNode();
-        if (mClientEnabled != null && mClientEnabled.isChecked()) {
-            mClientEnabled.setChecked(false);
-            prefs.edit().putBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false).apply();
-            disableSocks5Redirection();
-        }
         Context ctx = getSafeContext();
         if (ctx != null) {
             P2PExitNodeService.start(ctx);
@@ -690,20 +710,8 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
     }
 
     private void enableClientGatewayMode(SharedPreferences prefs, String backendToken) {
-        if (mExitEnabled != null && mExitEnabled.isChecked()) {
-            mExitEnabled.setChecked(false);
-            prefs.edit()
-                    .putBoolean(GatewayPreferenceKeys.EXIT_ENABLED, false)
-                    .putBoolean(GatewayPreferenceKeys.LOCAL_SERVICE_ACCESS, false)
-                    .apply();
-            SwitchPreference localPref = findPreference(GatewayPreferenceKeys.LOCAL_SERVICE_ACCESS);
-            if (localPref != null) {
-                localPref.setChecked(false);
-            }
-            Context ctx = getSafeContext();
-            if (ctx != null) {
-                P2PExitNodeService.stop(ctx);
-            }
+        if (prefs.getBoolean(GatewayPreferenceKeys.EXIT_ENABLED, false)) {
+            return;
         }
         String effectiveToken = backendToken;
         String bundleUri = prefs.getString(GatewayPreferenceKeys.PAIRING_BUNDLE, "");
@@ -716,7 +724,10 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
                 }
             } catch (Exception ignored) {}
         }
-        prefs.edit().putBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, true).apply();
+        prefs.edit()
+                .putBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, true)
+                .putString(GatewayPreferenceKeys.APP_ROUTING_MODE, "all")
+                .apply();
         applySocks5Redirection();
         if (mActiveBackendProvider != null && effectiveToken != null && !effectiveToken.isEmpty()) {
             mActiveBackendProvider.startRelayLoopback(effectiveToken, 8095);
@@ -766,105 +777,140 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
 
         try {
             SecurePairingBundle bundle = SecurePairingBundle.parse(raw);
-            if (bundle.email != null && !bundle.email.isEmpty()) {
-                com.kotsafe.security.model.KotSafeUserManager.saveAuthenticatedSession(safeContext, bundle.userId, bundle.email);
-                Toast.makeText(safeContext, "✨ Linked to " + bundle.email + "!", Toast.LENGTH_SHORT).show();
-            } else if (!com.kotsafe.security.model.KotSafeUserManager.isUserAuthenticated(safeContext)
-                    && !com.kotsafe.security.model.KotSafeUserManager.isGuestMode(safeContext)) {
-                com.kotsafe.security.model.KotSafeUserManager.redirectToLoginWithNotice(getActivity(), "Pairing Code Scanner");
-                return;
-            }
-            Toast.makeText(safeContext, "Pairing with " + bundle.room + "...", Toast.LENGTH_SHORT).show();
-
-            SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(safeContext);
-            if (bundle.controlUrl != null && !bundle.controlUrl.isEmpty()) {
-                if (BackendProviderFactory.isRelayEndpoint(bundle.controlUrl)) {
-                    p.edit().putString("personal_gateway_relay_mode", "cloudflare_tunnel").apply();
-                } else {
-                    p.edit().putString("personal_gateway_relay_mode", "custom")
-                            .putString("personal_gateway_custom_relay_url", bundle.controlUrl)
-                            .apply();
+            String myUid = com.kotsafe.security.model.KotSafeUserManager.getUid(safeContext);
+            if (myUid == null || myUid.isEmpty()) {
+                if (bundle.email != null && !bundle.email.isEmpty()) {
+                    com.kotsafe.security.model.KotSafeUserManager.saveAuthenticatedSession(safeContext, bundle.userId, bundle.email);
+                    Toast.makeText(safeContext, "✨ Linked to " + bundle.email + "!", Toast.LENGTH_SHORT).show();
+                } else if (!com.kotsafe.security.model.KotSafeUserManager.isGuestMode(safeContext)) {
+                    com.kotsafe.security.model.KotSafeUserManager.redirectToLoginWithNotice(getActivity(), "Pairing Code Scanner");
+                    return;
                 }
-                BackendProviderFactory.invalidateCache();
-                mActiveBackendProvider = BackendProviderFactory.getConfigured(safeContext);
             }
 
-            com.kotsafe.security.model.backend.CustomHttpProvider.configureCipher(bundle.room, bundle.pairingSecret);
-
-            if (mActiveBackendProvider == null) {
-                mActiveBackendProvider = BackendProviderFactory.getConfigured(safeContext);
-            }
-
-            if (mActiveBackendProvider != null) {
-                mActiveBackendProvider.claimPairing(bundle, mDeviceId, new BackendProvider.ClaimCallback() {
-                    @Override
-                    public void onSuccess(String clientToken, long expiresInSeconds) {
-                        FragmentActivity act = getActivity();
-                        if (act != null) {
-                            act.runOnUiThread(() -> {
-                                SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(safeContext);
-                                String profName = "Exit Node (" + (bundle.room.length() > 8 ? bundle.room.substring(0, 8) : bundle.room) + ")";
-                                com.kotsafe.security.p2p.GatewayProfile prof = new com.kotsafe.security.p2p.GatewayProfile(
-                                        "prof_" + System.currentTimeMillis(), profName, bundle.toQrUri(), clientToken, System.currentTimeMillis());
-                                if (bundle.exitIp != null && !bundle.exitIp.isEmpty()) {
-                                    prof.exitIp = bundle.exitIp;
-                                    com.kotsafe.security.p2p.GatewayTelemetry.getInstance().setExitNodeIp(bundle.exitIp);
-                                }
-                                com.kotsafe.security.p2p.GatewayProfileManager.saveProfile(safeContext, prof);
-                                com.kotsafe.security.p2p.GatewayProfileManager.setActiveProfile(safeContext, prof);
-
-                                String effectiveClientToken = (bundle != null && bundle.room != null) ? ("client_" + bundle.room) : clientToken;
-                                prefs.edit()
-                                        .putString(GatewayPreferenceKeys.PAIRING_BUNDLE, bundle.toQrUri())
-                                        .putString(Prefs.PREF_P2P_BACKEND_PAIRING, effectiveClientToken)
-                                        .apply();
-
-                                boolean consentAgreed = prefs.getBoolean(GatewayPreferenceKeys.CLIENT_CONSENT_AGREED, false);
-                                if (!consentAgreed) {
-                                    showClientLegalWarningDialog(prefs, clientToken);
-                                } else {
-                                    enableClientGatewayMode(prefs, clientToken);
-                                    if (mClientEnabled != null) {
-                                        mClientEnabled.setChecked(true);
-                                    }
-                                    updateLiveStatusUI();
-                                    Toast.makeText(safeContext, "Paired successfully with Personal Gateway! Start VPN Capture to route traffic.", Toast.LENGTH_LONG).show();
-                                    showPairingSuccessDialog(act, safeContext);
-                                }
-
-                                if (mActiveBackendProvider != null) {
-                                    mActiveBackendProvider.subscribeToCandidates(clientToken, new BackendProvider.CandidateListener() {
-                                        @Override
-                                        public void onCandidatesUpdated(List<com.kotsafe.security.model.Candidate> candidates) {
-                                            Log.i(TAG, "Exit node connected! Candidates received: " + candidates.size());
-                                        }
-
-                                        @Override
-                                        public void onError(String error) {
-                                            Log.w(TAG, "Relay subscription: " + error);
-                                        }
-                                    });
-                                }
-                            });
-                        }
-                    }
-
-                    @Override
-                    public void onError(String message) {
-                        FragmentActivity act = getActivity();
-                        if (act != null) {
-                            act.runOnUiThread(() -> {
-                                Toast.makeText(safeContext, "Pairing failed: " + message, Toast.LENGTH_LONG).show();
-                            });
-                        }
-                    }
+            String hostUid = bundle.userId;
+            boolean isDifferentAccount = (hostUid != null && !hostUid.isEmpty() && myUid != null && !myUid.isEmpty() && !hostUid.equals(myUid));
+            if (isDifferentAccount) {
+                showDifferentAccountWarningDialog(getActivity(), safeContext, bundle, () -> {
+                    proceedWithClaimPairing(bundle, safeContext);
                 });
             } else {
-                Toast.makeText(safeContext, "No backend provider configured", Toast.LENGTH_LONG).show();
+                proceedWithClaimPairing(bundle, safeContext);
             }
-        } catch (Throwable t) {
-            Log.e(TAG, "Pairing QR error: " + t.getMessage());
-            Toast.makeText(safeContext, "Invalid pairing QR: " + t.getMessage(), Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Log.e(TAG, "Pairing error: " + e.getMessage());
+            Toast.makeText(safeContext, "Invalid pairing code: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showDifferentAccountWarningDialog(FragmentActivity act, Context context, SecurePairingBundle bundle, Runnable onAccepted) {
+        String hostIdentity = (bundle.email != null && !bundle.email.isEmpty()) ? bundle.email : ("UID " + (bundle.userId.length() > 8 ? bundle.userId.substring(0, 8) + "..." : bundle.userId));
+        new androidx.appcompat.app.AlertDialog.Builder(act != null ? act : context)
+                .setTitle("⚠️ External Account Exit Node")
+                .setMessage("You are connecting to an Exit Node hosted by a different KotSafe account (" + hostIdentity + "):\n\n"
+                        + "• Traffic Inspection Risk: All internet traffic from this device will route through the host device's connection.\n"
+                        + "• Privacy Notice: Unencrypted requests and DNS destinations could potentially be monitored by the exit node owner.\n"
+                        + "• Security Recommendation: Only connect if you personally know and trust the owner of this device.\n\n"
+                        + "Do you trust this host and want to route your traffic through it?")
+                .setPositiveButton("Trust & Connect", (dialog, which) -> {
+                    if (onAccepted != null) onAccepted.run();
+                })
+                .setNegativeButton("Cancel", (dialog, which) -> {
+                    Toast.makeText(context, "Connection cancelled.", Toast.LENGTH_SHORT).show();
+                    if (mClientEnabled != null) mClientEnabled.setChecked(false);
+                })
+                .setCancelable(false)
+                .show();
+    }
+
+    private void proceedWithClaimPairing(SecurePairingBundle bundle, Context safeContext) {
+        Toast.makeText(safeContext, "Pairing with " + bundle.room + "...", Toast.LENGTH_SHORT).show();
+
+        SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(safeContext);
+        if (bundle.controlUrl != null && !bundle.controlUrl.isEmpty()) {
+            if (BackendProviderFactory.isRelayEndpoint(bundle.controlUrl)) {
+                p.edit().putString("personal_gateway_relay_mode", "cloudflare_tunnel").apply();
+            } else {
+                p.edit().putString("personal_gateway_relay_mode", "custom")
+                        .putString("personal_gateway_custom_relay_url", bundle.controlUrl)
+                        .apply();
+            }
+            BackendProviderFactory.invalidateCache();
+            mActiveBackendProvider = BackendProviderFactory.getConfigured(safeContext);
+        }
+
+        com.kotsafe.security.model.backend.CustomHttpProvider.configureCipher(bundle.room, bundle.pairingSecret);
+
+        if (mActiveBackendProvider == null) {
+            mActiveBackendProvider = BackendProviderFactory.getConfigured(safeContext);
+        }
+
+        if (mActiveBackendProvider != null) {
+            mActiveBackendProvider.claimPairing(bundle, mDeviceId, new BackendProvider.ClaimCallback() {
+                @Override
+                public void onSuccess(String clientToken, long expiresInSeconds) {
+                    FragmentActivity act = getActivity();
+                    if (act != null) {
+                        act.runOnUiThread(() -> {
+                            SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(safeContext);
+                            String profName = "Exit Node (" + (bundle.room.length() > 8 ? bundle.room.substring(0, 8) : bundle.room) + ")";
+                            com.kotsafe.security.p2p.GatewayProfile prof = new com.kotsafe.security.p2p.GatewayProfile(
+                                    "prof_" + System.currentTimeMillis(), profName, bundle.toQrUri(), clientToken, System.currentTimeMillis());
+                            if (bundle.exitIp != null && !bundle.exitIp.isEmpty()) {
+                                prof.exitIp = bundle.exitIp;
+                                com.kotsafe.security.p2p.GatewayTelemetry.getInstance().setExitNodeIp(bundle.exitIp);
+                            }
+                            com.kotsafe.security.p2p.GatewayProfileManager.saveProfile(safeContext, prof);
+                            com.kotsafe.security.p2p.GatewayProfileManager.setActiveProfile(safeContext, prof);
+
+                            String effectiveClientToken = (bundle != null && bundle.room != null) ? ("client_" + bundle.room) : clientToken;
+                            prefs.edit()
+                                    .putString(GatewayPreferenceKeys.PAIRING_BUNDLE, bundle.toQrUri())
+                                    .putString(Prefs.PREF_P2P_BACKEND_PAIRING, effectiveClientToken)
+                                    .apply();
+
+                            boolean consentAgreed = prefs.getBoolean(GatewayPreferenceKeys.CLIENT_CONSENT_AGREED, false);
+                            if (!consentAgreed) {
+                                showClientLegalWarningDialog(prefs, clientToken);
+                            } else {
+                                enableClientGatewayMode(prefs, clientToken);
+                                if (mClientEnabled != null) {
+                                    mClientEnabled.setChecked(true);
+                                }
+                                updateLiveStatusUI();
+                                Toast.makeText(safeContext, "Paired successfully with Personal Gateway! Start VPN Capture to route traffic.", Toast.LENGTH_LONG).show();
+                                showPairingSuccessDialog(act, safeContext);
+                            }
+
+                            if (mActiveBackendProvider != null) {
+                                mActiveBackendProvider.subscribeToCandidates(clientToken, new BackendProvider.CandidateListener() {
+                                    @Override
+                                    public void onCandidatesUpdated(List<com.kotsafe.security.model.Candidate> candidates) {
+                                        Log.i(TAG, "Exit node connected! Candidates received: " + candidates.size());
+                                    }
+
+                                    @Override
+                                    public void onError(String error) {
+                                        Log.w(TAG, "Relay subscription: " + error);
+                                    }
+                                });
+                            }
+                        });
+                    }
+                }
+
+                @Override
+                public void onError(String message) {
+                    FragmentActivity act = getActivity();
+                    if (act != null) {
+                        act.runOnUiThread(() -> {
+                            Toast.makeText(safeContext, "Pairing failed: " + message, Toast.LENGTH_LONG).show();
+                        });
+                    }
+                }
+            });
+        } else {
+            Toast.makeText(safeContext, "No backend provider configured", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -1035,7 +1081,9 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
         if (initialBundle == null) {
             String initialRoom = "room_" + Utils.genRandomString(20);
             String initialSecret = Utils.genRandomString(48);
-            initialBundle = new SecurePairingBundle(initialRoom, initialSecret, effectiveControl);
+            String uid = com.kotsafe.security.model.KotSafeUserManager.getUid(context);
+            String email = com.kotsafe.security.model.KotSafeUserManager.getLoggedInEmail(context);
+            initialBundle = new SecurePairingBundle(initialRoom, initialSecret, effectiveControl, null, uid, email, null);
         }
 
         final String[] generatedUri = new String[]{initialBundle.toQrUri()};

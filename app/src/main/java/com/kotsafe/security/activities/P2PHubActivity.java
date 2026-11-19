@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
+import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
@@ -24,6 +25,7 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.SwitchCompat;
 import androidx.appcompat.widget.Toolbar;
+import androidx.core.content.ContextCompat;
 import androidx.preference.PreferenceManager;
 
 import com.google.mlkit.vision.barcode.common.Barcode;
@@ -36,6 +38,7 @@ import com.kotsafe.security.Utils;
 import com.kotsafe.security.activities.prefs.P2PAppRoutingActivity;
 import com.kotsafe.security.activities.prefs.SettingsActivity;
 import com.kotsafe.security.fragments.prefs.P2PExitNodeSettings;
+import com.kotsafe.security.model.CaptureSettings;
 import com.kotsafe.security.model.KotSafeUserManager;
 import com.kotsafe.security.model.Prefs;
 import com.kotsafe.security.model.BackendProvider;
@@ -61,6 +64,7 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     private View mContainerHost;
     private View mContainerClient;
     private boolean mIsHostTab = true;
+    private boolean mBindingUi = false;
 
     // Host Views
     private SwitchCompat mSwitchHost;
@@ -148,6 +152,7 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         GatewayTelemetry.getInstance().addListener(this);
         if (mPrefs.getBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false)) {
             ensureClientRelayLoopbackRunning();
+            ensureVpnServiceRunning();
         }
         updateHostUI();
         updateClientUI();
@@ -248,9 +253,18 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         loadOrGenerateHostBundle(false);
 
         mSwitchHost.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (!buttonView.isPressed()) return;
+            if (mBindingUi) return;
 
             if (isChecked) {
+                if (mPrefs.getBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false)) {
+                    buttonView.setChecked(false);
+                    new AlertDialog.Builder(this)
+                            .setTitle("Client Routing Active")
+                            .setMessage("Peer Gateway Client routing is currently active. Please turn off Client routing before hosting an Exit Node.")
+                            .setPositiveButton("OK", null)
+                            .show();
+                    return;
+                }
                 if (!KotSafeUserManager.isUserAuthenticated(this)) {
                     buttonView.setChecked(false);
                     KotSafeUserManager.redirectToLoginWithNotice(this, "Exit Node Hosting");
@@ -316,10 +330,15 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
 
     private void loadOrGenerateHostBundle(boolean forceNew) {
         String effectiveControl = BackendProviderFactory.getEffectiveControlUrl(this);
-        String cachedUri = mPrefs.getString(GatewayPreferenceKeys.PAIRING_BUNDLE, "");
-        String existingToken = mPrefs.getString(Prefs.PREF_P2P_BACKEND_PAIRING, "");
+        String cachedUri = mPrefs.getString(GatewayPreferenceKeys.HOST_PAIRING_BUNDLE, "");
+        if (cachedUri.isEmpty() && !forceNew) {
+            String legacyToken = mPrefs.getString(Prefs.PREF_P2P_BACKEND_PAIRING, "");
+            if (legacyToken.startsWith("host_")) {
+                cachedUri = mPrefs.getString(GatewayPreferenceKeys.PAIRING_BUNDLE, "");
+            }
+        }
 
-        if (!forceNew && !cachedUri.isEmpty() && !existingToken.isEmpty()) {
+        if (!forceNew && !cachedUri.isEmpty()) {
             try {
                 SecurePairingBundle parsed = SecurePairingBundle.parse(cachedUri);
                 if (effectiveControl.equals(parsed.controlUrl)) {
@@ -331,10 +350,12 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         if (mHostBundle == null || forceNew) {
             String initialRoom = "room_" + Utils.genRandomString(20);
             String initialSecret = Utils.genRandomString(48);
-            mHostBundle = new SecurePairingBundle(initialRoom, initialSecret, effectiveControl);
+            String uid = KotSafeUserManager.getUid(this);
+            String email = KotSafeUserManager.getLoggedInEmail(this);
+            mHostBundle = new SecurePairingBundle(initialRoom, initialSecret, effectiveControl, null, uid, email, null);
             mPrefs.edit()
-                    .putString(GatewayPreferenceKeys.PAIRING_BUNDLE, mHostBundle.toQrUri())
-                    .putString(Prefs.PREF_P2P_BACKEND_PAIRING, "host_" + mHostBundle.room)
+                    .putString(GatewayPreferenceKeys.HOST_PAIRING_BUNDLE, mHostBundle.toQrUri())
+                    .putString(GatewayPreferenceKeys.HOST_BACKEND_PAIRING_TOKEN, "host_" + mHostBundle.room)
                     .apply();
         }
 
@@ -353,11 +374,12 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     }
 
     private void enableHostMode() {
-        mPrefs.edit().putBoolean(GatewayPreferenceKeys.EXIT_ENABLED, true).apply();
         if (mPrefs.getBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false)) {
-            mPrefs.edit().putBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false).apply();
-            disableSocks5Redirection();
+            Toast.makeText(this, "⚠️ Please disable Client routing before hosting", Toast.LENGTH_SHORT).show();
+            if (mSwitchHost != null) mSwitchHost.setChecked(false);
+            return;
         }
+        mPrefs.edit().putBoolean(GatewayPreferenceKeys.EXIT_ENABLED, true).apply();
         if (mHostBundle != null) {
             CustomHttpProvider.configureCipher(mHostBundle.room, mHostBundle.pairingSecret);
         }
@@ -409,7 +431,9 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
 
     private void updateHostUI() {
         boolean exitOn = mPrefs.getBoolean(GatewayPreferenceKeys.EXIT_ENABLED, false);
+        mBindingUi = true;
         mSwitchHost.setChecked(exitOn);
+        mBindingUi = false;
 
         int activeClients = P2PExitNodeServer.getInstance().getActiveClients();
         if (exitOn) {
@@ -428,12 +452,23 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         mTvActiveClientsCount.setText("Active Connected Devices: " + activeClients);
     }
 
+    private static final int REQUEST_VPN_PERMISSION = 9812;
+
     // ==================== CLIENT MODE ====================
     private void setupClientMode() {
         mSwitchClient.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (!buttonView.isPressed()) return;
+            if (mBindingUi) return;
 
             if (isChecked) {
+                if (mPrefs.getBoolean(GatewayPreferenceKeys.EXIT_ENABLED, false)) {
+                    buttonView.setChecked(false);
+                    new AlertDialog.Builder(this)
+                            .setTitle("Exit Node Hosting Active")
+                            .setMessage("Exit Node Hosting is currently active. Please turn off Exit Node Hosting before routing client traffic.")
+                            .setPositiveButton("OK", null)
+                            .show();
+                    return;
+                }
                 if (!KotSafeUserManager.isUserAuthenticated(this)) {
                     buttonView.setChecked(false);
                     KotSafeUserManager.redirectToLoginWithNotice(this, "P2P Peer Gateway");
@@ -558,33 +593,15 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     private void handleScannedPairingQr(String raw) {
         try {
             SecurePairingBundle bundle = SecurePairingBundle.parse(raw);
-            Toast.makeText(this, "Pairing with " + bundle.room + "...", Toast.LENGTH_SHORT).show();
 
-            String profName = "Exit Node (" + (bundle.room.length() > 8 ? bundle.room.substring(0, 8) : bundle.room) + ")";
-            String effectiveClientToken = "client_" + bundle.room;
-            GatewayProfile prof = new GatewayProfile("prof_" + System.currentTimeMillis(), profName, bundle.toQrUri(), effectiveClientToken, System.currentTimeMillis());
+            String myUid = KotSafeUserManager.getUid(this);
+            String hostUid = bundle.userId;
 
-            if (bundle.exitIp != null && !bundle.exitIp.isEmpty()) {
-                prof.exitIp = bundle.exitIp;
-                GatewayTelemetry.getInstance().setExitNodeIp(bundle.exitIp);
-            }
-
-            GatewayProfileManager.saveProfile(this, prof);
-            GatewayProfileManager.setActiveProfile(this, prof);
-
-            mPrefs.edit()
-                    .putString(GatewayPreferenceKeys.PAIRING_BUNDLE, bundle.toQrUri())
-                    .putString(Prefs.PREF_P2P_BACKEND_PAIRING, effectiveClientToken)
-                    .apply();
-
-            CustomHttpProvider.configureCipher(bundle.room, bundle.pairingSecret);
-
-            boolean consentAgreed = mPrefs.getBoolean(GatewayPreferenceKeys.CLIENT_CONSENT_AGREED, false);
-            if (!consentAgreed) {
-                showClientLegalWarningDialog();
+            boolean isDifferentAccount = (hostUid != null && !hostUid.isEmpty() && myUid != null && !hostUid.equals(myUid));
+            if (isDifferentAccount) {
+                showDifferentAccountWarningDialog(bundle, () -> proceedWithPairing(bundle));
             } else {
-                enableClientMode();
-                updateClientUI();
+                proceedWithPairing(bundle);
             }
         } catch (Exception e) {
             Log.e(TAG, "Pairing error: " + e.getMessage());
@@ -592,15 +609,104 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         }
     }
 
+    private void showDifferentAccountWarningDialog(SecurePairingBundle bundle, Runnable onAccepted) {
+        String hostIdentity = (bundle.email != null && !bundle.email.isEmpty()) ? bundle.email : ("UID " + (bundle.userId.length() > 8 ? bundle.userId.substring(0, 8) + "..." : bundle.userId));
+        new AlertDialog.Builder(this)
+                .setTitle("⚠️ External Account Exit Node")
+                .setMessage("You are connecting to an Exit Node hosted by a different KotSafe account (" + hostIdentity + "):\n\n"
+                        + "• Traffic Inspection Risk: All internet traffic from this device will route through the host device's connection.\n"
+                        + "• Privacy Notice: Unencrypted requests and DNS destinations could potentially be monitored by the exit node owner.\n"
+                        + "• Security Recommendation: Only connect if you personally know and trust the owner of this device.\n\n"
+                        + "Do you trust this host and want to route your traffic through it?")
+                .setPositiveButton("Trust & Connect", (dialog, which) -> {
+                    if (onAccepted != null) onAccepted.run();
+                })
+                .setNegativeButton("Cancel", (dialog, which) -> {
+                    Toast.makeText(this, "Connection cancelled.", Toast.LENGTH_SHORT).show();
+                    updateClientUI();
+                })
+                .setCancelable(false)
+                .show();
+    }
+
+    private void proceedWithPairing(SecurePairingBundle bundle) {
+        Toast.makeText(this, "Pairing with " + bundle.room + "...", Toast.LENGTH_SHORT).show();
+
+        String profName = "Exit Node (" + (bundle.room.length() > 8 ? bundle.room.substring(0, 8) : bundle.room) + ")";
+        String effectiveClientToken = "client_" + bundle.room;
+        GatewayProfile prof = new GatewayProfile("prof_" + System.currentTimeMillis(), profName, bundle.toQrUri(), effectiveClientToken, System.currentTimeMillis());
+
+        if (bundle.exitIp != null && !bundle.exitIp.isEmpty()) {
+            prof.exitIp = bundle.exitIp;
+            GatewayTelemetry.getInstance().setExitNodeIp(bundle.exitIp);
+        }
+
+        GatewayProfileManager.saveProfile(this, prof);
+        GatewayProfileManager.setActiveProfile(this, prof);
+
+        mPrefs.edit()
+                .putString(GatewayPreferenceKeys.PAIRING_BUNDLE, bundle.toQrUri())
+                .putString(Prefs.PREF_P2P_BACKEND_PAIRING, effectiveClientToken)
+                .apply();
+
+        CustomHttpProvider.configureCipher(bundle.room, bundle.pairingSecret);
+
+        boolean consentAgreed = mPrefs.getBoolean(GatewayPreferenceKeys.CLIENT_CONSENT_AGREED, false);
+        if (!consentAgreed) {
+            showClientLegalWarningDialog();
+        } else {
+            enableClientMode();
+            updateClientUI();
+        }
+    }
+
     private void enableClientMode() {
         if (mPrefs.getBoolean(GatewayPreferenceKeys.EXIT_ENABLED, false)) {
-            mPrefs.edit().putBoolean(GatewayPreferenceKeys.EXIT_ENABLED, false).apply();
-            P2PExitNodeService.stop(this);
+            Toast.makeText(this, "⚠️ Please disable Exit Node hosting before routing client traffic", Toast.LENGTH_SHORT).show();
+            if (mSwitchClient != null) mSwitchClient.setChecked(false);
+            return;
         }
-        mPrefs.edit().putBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, true).apply();
+        mPrefs.edit()
+                .putBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, true)
+                .putString(GatewayPreferenceKeys.APP_ROUTING_MODE, "all")
+                .apply();
         ensureClientRelayLoopbackRunning();
         applySocks5Redirection();
+        ensureVpnServiceRunning();
         Toast.makeText(this, "🛡️ Connected to P2P Exit Gateway!", Toast.LENGTH_SHORT).show();
+    }
+
+    private void ensureVpnServiceRunning() {
+        if (!CaptureService.isServiceActive()) {
+            try {
+                Intent prepareIntent = VpnService.prepare(this);
+                if (prepareIntent != null) {
+                    startActivityForResult(prepareIntent, REQUEST_VPN_PERMISSION);
+                    return;
+                }
+            } catch (Exception ignored) {}
+            startVpnCaptureService();
+        }
+    }
+
+    private void startVpnCaptureService() {
+        try {
+            CaptureSettings settings = new CaptureSettings(this, mPrefs);
+            Intent serviceIntent = new Intent(this, CaptureService.class);
+            serviceIntent.putExtra("settings", settings);
+            ContextCompat.startForegroundService(this, serviceIntent);
+            Log.i(TAG, "CaptureService auto-started for P2P client routing.");
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to start CaptureService: " + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_VPN_PERMISSION && resultCode == RESULT_OK) {
+            startVpnCaptureService();
+        }
     }
 
     private void disableClientMode() {
@@ -611,7 +717,13 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     }
 
     private void applySocks5Redirection() {
-        mPrefs.edit().putBoolean(Prefs.PREF_SOCKS5_ENABLED_KEY, true).apply();
+        mPrefs.edit()
+                .putBoolean(Prefs.PREF_SOCKS5_ENABLED_KEY, true)
+                .putString(Prefs.PREF_SOCKS5_PROXY_HOST_KEY, "127.0.0.1")
+                .putString(Prefs.PREF_SOCKS5_PROXY_IP_KEY, "127.0.0.1")
+                .putInt(Prefs.PREF_SOCKS5_PROXY_PORT_KEY, 8095)
+                .putBoolean(Prefs.PREF_SOCKS5_AUTH_ENABLED_KEY, false)
+                .apply();
         ensureClientRelayLoopbackRunning();
         if (CaptureService.isServiceActive()) {
             CaptureService.updateSocks5Proxy("127.0.0.1", 8095);
@@ -697,7 +809,9 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
 
     private void updateClientUI() {
         boolean clientOn = mPrefs.getBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false);
+        mBindingUi = true;
         mSwitchClient.setChecked(clientOn);
+        mBindingUi = false;
 
         GatewayProfile activeProfile = GatewayProfileManager.getActiveProfile(this);
         if (activeProfile != null && activeProfile.name != null && !activeProfile.name.isEmpty()) {

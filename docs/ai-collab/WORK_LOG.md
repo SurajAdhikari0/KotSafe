@@ -16,6 +16,32 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-11-19 18:50 | Antigravity
+- **My prompt:** Complete Task T020: P2P bidirectional routing, auto-start VPN client tunnel, prevent room collision, enforce mutual exclusivity between Host and Client modes in P2P Hub and Home, and require explicit security warning dialog with accept/cancel options when connecting across different accounts.
+- **Plan:**
+  1. Decouple host identity from scanned client profiles using `HOST_PAIRING_BUNDLE` and `HOST_BACKEND_PAIRING_TOKEN` to prevent room collisions and `PERMISSION_DENIED` errors on Firestore.
+  2. Implement strict mutual exclusivity between Host and Client modes across `P2PHubActivity.java`, `P2PExitNodeSettings.java`, and `StatusFragment.java`.
+  3. Harden port accessors in `Prefs.java` with try/catch fallback to resolve `ClassCastException`.
+  4. Automatically start `CaptureService` and arm SOCKS5 tunnel when Client mode is enabled or on `P2PHubActivity.onResume()`.
+  5. Implement cross-account security warning dialog when connecting to an exit node hosted by a different KotSafe account, providing explicit "Trust & Connect" and "Cancel" buttons.
+  6. Run full unit tests and assemble debug build.
+- **Changes:**
+  - `app/src/main/java/com/kotsafe/security/p2p/GatewayPreferenceKeys.java`: Added `HOST_PAIRING_BUNDLE` and `HOST_BACKEND_PAIRING_TOKEN`.
+  - `app/src/main/java/com/kotsafe/security/model/P2PExitNodeService.java`: Updated candidate publishing and telemetry to read host tokens first.
+  - `app/src/main/java/com/kotsafe/security/model/Prefs.java`: Hardened `getCollectorPort`, `getHttpServerPort`, and `getSocks5ProxyPort` against integer `ClassCastException`.
+  - `app/src/main/java/com/kotsafe/security/activities/P2PHubActivity.java`: Added mutual exclusivity guards with warning dialogs; auto-started `CaptureService` in `onResume()` and on client toggle; embedded host `uid` and `email` in generated bundles; added cross-account security warning dialog with "Trust & Connect" and "Cancel" options.
+  - `app/src/main/java/com/kotsafe/security/fragments/prefs/P2PExitNodeSettings.java`: Symmetrical mutual exclusivity guards, host bundle persistence, and cross-account warning dialog.
+  - `app/src/main/java/com/kotsafe/security/fragments/StatusFragment.java`: Connected personal gateway card to `P2PHubActivity`.
+  - `docs/ai-collab/TASKS.json`: Completed Task T020.
+  - `docs/ai-collab/CURRENT_STATE.md`: Documented live bidirectional verification and task completion.
+- **Result:**
+  - `./gradlew testStandardDebugUnitTest`: BUILD SUCCESSFUL.
+  - `./gradlew assembleStandardDebug`: BUILD SUCCESSFUL.
+  - Live bidirectional routing verified across physical Samsung Galaxy S25 (`RZGLA0HTXJV` on Airtel) and OPPO Reno 4 Pro (`7f55c189` on BSNL).
+  - Mutual exclusivity and cross-account warning dialog tested and verified on physical device.
+- **Stopped at:** Task T020 completed and verified.
+- **Next:** Ready for final review and commit.
+
 ### 2026-11-19 16:38 | Antigravity
 - **My prompt:** Push new update on device.
 - **Plan:**

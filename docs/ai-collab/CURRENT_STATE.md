@@ -1,13 +1,24 @@
 # Current State
-Last updated: 2026-11-19 16:00 IST by Antigravity
+Last updated: 2026-11-19 18:50 IST by Antigravity
 
 ## Goal right now
-Task T019 completed: Connect a KotSafe TV option in Settings for authenticated users and resilient sign-in 2FA verification.
+Task T020 completed: P2P bidirectional routing verified, auto-start VPN client tunnel, prevent room collision, enforce mutual exclusivity between Host and Client modes in P2P Hub/Home/Settings, and require explicit security warning dialog with accept/cancel options when connecting across different accounts.
 
 ## In Progress
-None. All tasks through T019 completed and verified across all unit tests.
+None. All tasks through T020 completed and verified on physical devices and unit tests.
 
 ## Stopped at
+- Completed Task T020:
+  - Fixed P2P bidirectional routing across distinct physical devices and network carriers:
+    - Samsung Galaxy S25 (`RZGLA0HTXJV`) on Airtel Mobile Data as Exit Node with OPPO Reno 4 Pro (`7f55c189`) on BSNL Wi-Fi as Client: Egress verified as `117.99.135.98` (Bharti Airtel Ltd.).
+    - OPPO Reno 4 Pro on BSNL Wi-Fi as Exit Node with Samsung Galaxy S25 on Airtel Mobile Data as Client: Egress verified as `117.201.212.90` (BSNL / National Internet Backbone).
+  - Decoupled Host identity from scanned client profiles: Host credentials strictly saved to `HOST_PAIRING_BUNDLE` and `HOST_BACKEND_PAIRING_TOKEN` in `GatewayPreferenceKeys.java` to prevent room collisions and `PERMISSION_DENIED` errors on Firestore `p2p_nodes/{room}`.
+  - Implemented strict mutual exclusivity between Exit Node (Host) mode and Client mode in `P2PHubActivity.java`, `P2PExitNodeSettings.java`, and `StatusFragment.java`. Activating one mode blocks the other with an explanatory warning dialog.
+  - Resolved `ClassCastException: java.lang.Integer cannot be cast to java.lang.String` in `Prefs.java` by adding resilient type handling for `getSocks5ProxyPort`, `getCollectorPort`, and `getHttpServerPort`.
+  - Added auto-arm VPN capture logic on Client mode activation and `P2PHubActivity.onResume()`.
+  - Implemented cross-account security warning dialog: When connecting to an exit node hosted by a different KotSafe account, a security advisory dialog is presented explaining the third-party traffic routing implications, with explicit "Trust & Connect" and "Cancel" buttons.
+  - Verified `./gradlew testStandardDebugUnitTest` (BUILD SUCCESSFUL) and `./gradlew assembleStandardDebug` (BUILD SUCCESSFUL).
+  - Deployed and validated live on physical devices.
 - Completed Task T019:
   - Resolved sign-in failure ("Could not verify account security settings. Check your connection and retry") in `KotSafeUserManager.loadSignInChallenge()` by gracefully handling unprovisioned profiles (`PERMISSION_DENIED` / `NOT_FOUND`) and adding `Source.DEFAULT` fallback.
   - Added `createdAt` timestamp in `CloudSyncManager.syncUserOnAuth()`.

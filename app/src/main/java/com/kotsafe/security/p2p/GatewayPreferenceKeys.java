@@ -31,6 +31,8 @@ public final class GatewayPreferenceKeys {
     public static final String TRANSPORT_MODE = "personal_gateway_transport_mode";
     public static final String KILL_SWITCH = "personal_gateway_kill_switch";
     public static final String PAIRING_BUNDLE = "personal_gateway_pairing_bundle";
+    public static final String HOST_PAIRING_BUNDLE = "personal_gateway_host_pairing_bundle";
+    public static final String HOST_BACKEND_PAIRING_TOKEN = "personal_gateway_host_pairing_token";
     public static final String DEVICE_ID = "personal_gateway_device_id";
     public static final String RELAY_MODE = "personal_gateway_relay_mode";
 

@@ -237,7 +237,10 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
         }
 
         // Start Direct UDP STUN punch listener (Option D - Direct P2P)
-        String pairingBundleUri = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.PAIRING_BUNDLE, "");
+        String pairingBundleUri = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.HOST_PAIRING_BUNDLE, "");
+        if (pairingBundleUri.isEmpty()) {
+            pairingBundleUri = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.PAIRING_BUNDLE, "");
+        }
         if (!pairingBundleUri.isEmpty()) {
             try {
                 com.kotsafe.security.p2p.SecurePairingBundle bundle =
@@ -310,19 +313,28 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
     @SuppressWarnings("deprecation")
     private void broadcastTelemetry() {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
-        String pairingToken = prefs.getString(Prefs.PREF_P2P_BACKEND_PAIRING, "");
+        String pairingToken = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.HOST_BACKEND_PAIRING_TOKEN, "");
         if (pairingToken.isEmpty()) {
-            String bundleUri = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.PAIRING_BUNDLE, "");
+            String bundleUri = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.HOST_PAIRING_BUNDLE, "");
+            if (bundleUri.isEmpty()) {
+                bundleUri = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.PAIRING_BUNDLE, "");
+            }
             if (!bundleUri.isEmpty()) {
                 try {
                     com.kotsafe.security.p2p.SecurePairingBundle parsed =
                             com.kotsafe.security.p2p.SecurePairingBundle.parse(bundleUri);
                     if (parsed != null && parsed.room != null) {
                         pairingToken = "host_" + parsed.room;
-                        prefs.edit().putString(Prefs.PREF_P2P_BACKEND_PAIRING, pairingToken).apply();
+                        prefs.edit().putString(com.kotsafe.security.p2p.GatewayPreferenceKeys.HOST_BACKEND_PAIRING_TOKEN, pairingToken).apply();
                     }
                 } catch (Exception ignored) {}
             }
+        }
+        if (pairingToken.isEmpty()) {
+            pairingToken = prefs.getString(Prefs.PREF_P2P_BACKEND_PAIRING, "");
+        }
+        if (pairingToken.startsWith("client_")) {
+            pairingToken = "host_" + pairingToken.substring("client_".length());
         }
         if (pairingToken.isEmpty()) return;
         BackendProvider provider = BackendProviderFactory.getConfigured(this);
@@ -533,17 +545,28 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
     private void publishCandidatesToBackend(int port) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);
         BackendProvider provider = BackendProviderFactory.getConfigured(this);
-        String pairingToken = prefs.getString(Prefs.PREF_P2P_BACKEND_PAIRING, "");
-        String bundleUri = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.PAIRING_BUNDLE, "");
-        if (!bundleUri.isEmpty()) {
-            try {
-                com.kotsafe.security.p2p.SecurePairingBundle parsed =
-                        com.kotsafe.security.p2p.SecurePairingBundle.parse(bundleUri);
-                if (parsed != null && parsed.room != null && !parsed.room.isEmpty()) {
-                    pairingToken = "host_" + parsed.room;
-                    prefs.edit().putString(Prefs.PREF_P2P_BACKEND_PAIRING, pairingToken).apply();
-                }
-            } catch (Exception ignored) {}
+        String pairingToken = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.HOST_BACKEND_PAIRING_TOKEN, "");
+        if (pairingToken.isEmpty()) {
+            String bundleUri = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.HOST_PAIRING_BUNDLE, "");
+            if (bundleUri.isEmpty()) {
+                bundleUri = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.PAIRING_BUNDLE, "");
+            }
+            if (!bundleUri.isEmpty()) {
+                try {
+                    com.kotsafe.security.p2p.SecurePairingBundle parsed =
+                            com.kotsafe.security.p2p.SecurePairingBundle.parse(bundleUri);
+                    if (parsed != null && parsed.room != null && !parsed.room.isEmpty()) {
+                        pairingToken = "host_" + parsed.room;
+                        prefs.edit().putString(com.kotsafe.security.p2p.GatewayPreferenceKeys.HOST_BACKEND_PAIRING_TOKEN, pairingToken).apply();
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+        if (pairingToken.isEmpty()) {
+            pairingToken = prefs.getString(Prefs.PREF_P2P_BACKEND_PAIRING, "");
+        }
+        if (pairingToken.startsWith("client_")) {
+            pairingToken = "host_" + pairingToken.substring("client_".length());
         }
         if (provider == null || pairingToken.isEmpty()) return;
         final String effectiveToken = pairingToken;
