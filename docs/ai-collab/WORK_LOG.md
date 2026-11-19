@@ -16,6 +16,45 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-11-19 21:15 | Antigravity
+- **My prompt:** Create a proper new feature on Settings called Display where user can enable/disable homepage features (firewall on, antivirus armed, soc and ML armed, ai asked, p2p mesh ready, vpn only off, app rules, http log, app gate, pcap logs, p2p encrypted mesh) and bottom navbar P2P tab, preserving the design when all features are enabled and responsively adapting layout when items are toggled.
+- **Plan:**
+  1. Create vector icon `ic_cat_display.xml` with squircle gradient matching the settings theme.
+  2. Create preference XML `pref_display_customization.xml` with switches for all requested pills, workbench tools, cards, and navbar tab, plus a "Reset to Default Layout" preference.
+  3. Create `DisplaySettingsFragment.java` handling keys, listeners, and reset defaults dialog.
+  4. Register `display_customization_settings` in `root_preferences.xml`, wire navigation in `SettingsActivity.java`, and index keywords in `SettingsSearchDialog.java`.
+  5. Add responsive layout adaptation in `StatusFragment.java` for pills (auto-expanding remaining pill to full width, collapsing empty rows/posture bar) and workbench quick tools (`layout_weight="1"` distributing remaining items evenly).
+  6. Add dynamic visibility toggle for `nav_bottom_p2p` in `MainActivity.java`, allowing `BottomNavigationView` to responsively scale across 4 tabs when disabled or 5 tabs when enabled.
+  7. Write unit tests in `DisplayCustomizationTest.java`, run Gradle test and build tasks, install APK on physical device (`7f55c189`), and verify responsive UI behavior.
+- **Changes:**
+  - `app/src/main/res/drawable/ic_cat_display.xml`: Created vector icon.
+  - `app/src/main/res/xml/pref_display_customization.xml`: Created display settings preference hierarchy.
+  - `app/src/main/java/com/kotsafe/security/fragments/prefs/DisplaySettingsFragment.java`: Created preference fragment with reset functionality.
+  - `app/src/main/res/xml/root_preferences.xml`: Added Display category entry.
+  - `app/src/main/java/com/kotsafe/security/activities/prefs/SettingsActivity.java`: Added fragment routing.
+  - `app/src/main/java/com/kotsafe/security/activities/prefs/SettingsSearchDialog.java`: Added search indexing.
+  - `app/src/main/res/layout/status.xml`: Added row IDs `posture_row_1`, `posture_row_2`, `posture_row_3`, and `workbench_action_tools_row`.
+  - `app/src/main/java/com/kotsafe/security/fragments/StatusFragment.java`: Added `applyDisplayPreferences` and `adjustPillPair` for responsive margins and visibility.
+  - `app/src/main/java/com/kotsafe/security/activities/MainActivity.java`: Added dynamic P2P navigation item visibility in bottom navigation bar.
+  - `app/src/test/java/com/kotsafe/security/DisplayCustomizationTest.java`: Added unit tests for display settings keys, defaults, toggle, and reset.
+  - `docs/ai-collab/TASKS.json`: Completed Task T023.
+  - `docs/ai-collab/CURRENT_STATE.md`: Updated current state.
+  - `docs/ai-collab/PROGRESS.md`: Added progress entry.
+- **Result:**
+  - `./gradlew testStandardDebugUnitTest`: BUILD SUCCESSFUL (all 32 actionable tasks passed).
+  - `./gradlew assembleStandardDebug`: BUILD SUCCESSFUL.
+  - Deployed to OPPO Reno 4 Pro (`7f55c189`), verified Display settings screen, toggles, responsive pill expansion, and 4-tab navbar scaling.
+- **Stopped at:** Task T023 completed and verified.
+- **Next:** Ready for user review and commit.
+
+
+### 2026-11-19 21:00 | Codex
+- **My prompt:** Deep-search the current project and create a proper implementation plan for the engineering/security checklist.
+- **Plan:** Review current source and integration contracts before prioritising work; documentation only.
+- **Changes:** Added ENGINEERING_IMPLEMENTATION_PLAN_2026-11-19.md and T022 shared planning/progress records; application source unchanged.
+- **Result:** 15 evidence-backed findings and seven implementation phases with acceptance gates. Intelligence tests: 12 passed, 47 warnings. Desktop bridge: 2 passed. Combined Qt suite aborted; offscreen retry exited unsuccessfully. No production tests or deployment.
+- **Stopped at:** Plan complete; implementation not started. Live Oracle/Hostinger/Neon provenance and deployed Firestore rules still require verification.
+- **Next:** Begin Phase 0 source/deployment baseline, then command schema and ownership tests, exact-confirmed malware decisions, outbound TLS/CSRF fixes and mandatory desktop signatures.
 ### 2026-11-19 20:45 | Antigravity
 - **My prompt:** Implement P2P Exit Node 20-char profile renaming with security validation, Android Quick Settings Tile auto-start/state management, Local Wi-Fi/Hotspot direct routing, and Same-Account 1-Tap Cloud Discovery.
 - **Plan:**

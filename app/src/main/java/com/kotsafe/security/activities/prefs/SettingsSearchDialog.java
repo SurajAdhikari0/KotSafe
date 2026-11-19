@@ -613,6 +613,18 @@ public class SettingsSearchDialog extends BottomSheetDialogFragment {
                 null,
                 "language locale translate spanish english hindi arabic chinese french german russian flags"
         ));
+
+        // 🖥️ 9. Display & Interface Customization
+        mAllItems.add(new SearchItem(
+                "display_customization_settings",
+                "Display & Homepage Layout",
+                "Customize homepage security pills, workbench tools, cards & navigation",
+                "Display",
+                R.drawable.ic_cat_display,
+                ActionType.FRAGMENT,
+                com.kotsafe.security.fragments.prefs.DisplaySettingsFragment.class,
+                "display homepage layout pills customize hide show p2p mesh buttons navbar interface"
+        ));
     }
 
     private class SearchAdapter extends RecyclerView.Adapter<SearchAdapter.ViewHolder> {

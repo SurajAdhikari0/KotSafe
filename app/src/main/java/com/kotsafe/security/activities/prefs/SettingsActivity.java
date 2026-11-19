@@ -77,6 +77,7 @@ import com.kotsafe.security.fragments.prefs.StreamingProxySettingsFragment;
 import com.kotsafe.security.fragments.prefs.BackupRestoreSettingsFragment;
 import com.kotsafe.security.fragments.prefs.AnalyticsLogsSettingsFragment;
 import com.kotsafe.security.fragments.prefs.AppearanceLanguageSettingsFragment;
+import com.kotsafe.security.fragments.prefs.DisplaySettingsFragment;
 import com.kotsafe.security.fragments.prefs.ActivationLicenseSettingsFragment;
 import com.kotsafe.security.interfaces.FragmentViewCreatedListener;
 import com.kotsafe.security.model.Prefs;
@@ -308,6 +309,9 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
         } else if(prefKey.equals("analytics_logs_settings")) {
             targetFragment = new AnalyticsLogsSettingsFragment();
             setTitle("Analytics");
+        } else if(prefKey.equals("display_customization_settings")) {
+            targetFragment = new DisplaySettingsFragment();
+            setTitle("Display");
         } else if(prefKey.equals("appearance_language_settings")) {
             targetFragment = new AppearanceLanguageSettingsFragment();
             setTitle("Appearance and Language");

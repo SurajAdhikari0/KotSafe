@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright 2026 KotSafe Cyber Security Project -->
+<PreferenceScreen
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Category 1: Home Security Posture Pills -->
+    <PreferenceCategory
+        app:title="Security Posture Indicators"
+        app:summary="Configure which quick status pills appear at the top of Home">
+
+        <SwitchPreferenceCompat
+            android:key="pref_display_pill_firewall"
+            app:key="pref_display_pill_firewall"
+            android:defaultValue="true"
+            app:title="Firewall On"
+            app:summary="Show live firewall active / inactive indicator pill"
+            app:icon="@drawable/ic_shield" />
+
+        <SwitchPreferenceCompat
+            android:key="pref_display_pill_antivirus"
+            app:key="pref_display_pill_antivirus"
+            android:defaultValue="true"
+            app:title="Antivirus Armed"
+            app:summary="Show live antivirus scanning engine state pill"
+            app:icon="@drawable/ic_bug" />
+
+        <SwitchPreferenceCompat
+            android:key="pref_display_pill_soc_ml"
+            app:key="pref_display_pill_soc_ml"
+            android:defaultValue="true"
+            app:title="SOC &amp; ML Armed"
+            app:summary="Show Threat Intelligence, On-Device ML and sentinel status"
+            app:icon="@drawable/dot_tactical_amber" />
+
+        <SwitchPreferenceCompat
+            android:key="pref_display_pill_ask_ai"
+            app:key="pref_display_pill_ask_ai"
+            android:defaultValue="true"
+            app:title="Ask AI Copilot"
+            app:summary="Show one-tap AI cybersecurity assistant shortcut pill"
+            app:icon="@drawable/ic_bolt" />
+
+        <SwitchPreferenceCompat
+            android:key="pref_display_pill_p2p_mesh"
+            app:key="pref_display_pill_p2p_mesh"
+            android:defaultValue="true"
+            app:title="P2P Mesh Ready"
+            app:summary="Show personal exit node &amp; mesh readiness indicator pill"
+            app:icon="@drawable/ic_bottom_p2p" />
+
+        <SwitchPreferenceCompat
+            android:key="pref_display_pill_vpn_only"
+            app:key="pref_display_pill_vpn_only"
+            android:defaultValue="true"
+            app:title="VPN-Only Mode"
+            app:summary="Show strict VPN lockdown routing state pill"
+            app:icon="@drawable/ic_lock" />
+    </PreferenceCategory>
+
+    <!-- Category 2: Security Workbench Tools -->
+    <PreferenceCategory
+        app:title="Security Workbench Quick Tools"
+        app:summary="Choose which bottom action shortcuts are visible on Home">
+
+        <SwitchPreferenceCompat
+            android:key="pref_display_action_app_rules"
+            app:key="pref_display_action_app_rules"
+            android:defaultValue="true"
+            app:title="App Rules"
+            app:summary="One-tap quick access to per-app firewall access controls"
+            app:icon="@drawable/ic_apps" />
+
+        <SwitchPreferenceCompat
+            android:key="pref_display_action_http_log"
+            app:key="pref_display_action_http_log"
+            android:defaultValue="true"
+            app:title="HTTP Log"
+            app:summary="Real-time web request inspector &amp; TLS log analyzer"
+            app:icon="@drawable/ic_language" />
+
+        <SwitchPreferenceCompat
+            android:key="pref_display_action_app_gate"
+            app:key="pref_display_action_app_gate"
+            android:defaultValue="true"
+            app:title="App Gate"
+            app:summary="Physical device security locker and application guard"
+            app:icon="@drawable/ic_lock" />
+
+        <SwitchPreferenceCompat
+            android:key="pref_display_action_pcap_logs"
+            app:key="pref_display_action_pcap_logs"
+            android:defaultValue="true"
+            app:title="PCAP Logs"
+            app:summary="Network packet capture dump and export workbench"
+            app:icon="@drawable/ic_save" />
+    </PreferenceCategory>
+
+    <!-- Category 3: P2P Mesh & Navigation -->
+    <PreferenceCategory
+        app:title="P2P Mesh &amp; Navigation"
+        app:summary="Configure P2P visibility on homepage and bottom navigation bar">
+
+        <SwitchPreferenceCompat
+            android:key="pref_display_card_p2p_mesh"
+            app:key="pref_display_card_p2p_mesh"
+            android:defaultValue="true"
+            app:title="P2P Encrypted Mesh Card"
+            app:summary="Show personal gateway card &amp; telemetry hub on Home screen"
+            app:icon="@drawable/ic_cat_streaming" />
+
+        <SwitchPreferenceCompat
+            android:key="pref_display_nav_p2p"
+            app:key="pref_display_nav_p2p"
+            android:defaultValue="true"
+            app:title="Bottom Navigation P2P Tab"
+            app:summary="Show P2P shortcut in bottom navigation bar (responsively adapts layout)"
+            app:icon="@drawable/ic_bottom_p2p" />
+    </PreferenceCategory>
+
+    <!-- Reset Category -->
+    <PreferenceCategory
+        app:title="Reset">
+
+        <Preference
+            android:key="pref_display_reset_defaults"
+            app:key="pref_display_reset_defaults"
+            app:title="Reset to Default Layout"
+            app:summary="Restore all home security indicators, workbench tools and P2P shortcuts"
+            app:icon="@drawable/ic_settings" />
+    </PreferenceCategory>
+
+</PreferenceScreen>
+

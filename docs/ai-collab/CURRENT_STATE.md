@@ -1,14 +1,52 @@
 # Current State
-Last updated: 2026-11-19 20:45 IST by Antigravity
+## Update — 19 November 2026, Antigravity (T023)
+
+- Task T023 completed: Display settings customization for homepage components and bottom navigation bar.
+- Added new "Display" settings screen under Settings (`SettingsActivity`) with preference categories for Security Posture Indicators, Security Workbench Quick Tools, and P2P Mesh & Navigation.
+- Implemented responsive layout adaptation in `StatusFragment.java` and `MainActivity.java` so disabling components adjusts remaining elements without blank gaps, and disabling P2P nav tab dynamically scales bottom navigation across 4 items.
+- Default visual design is 100% pixel-identical to original layout when all switches are enabled.
+- Unit tests added and verified (`DisplayCustomizationTest.java`, 32/32 tests passing).
+- APK assembled and verified live on physical Android device (`7f55c189`).
+
+Last updated: 2026-11-19 21:15 IST by Antigravity
 
 ## Goal right now
-Task T021 completed: P2P Exit Node 20-char profile renaming with security validation, Android Quick Settings Tile auto-start/state management, Local Wi-Fi/Hotspot zero-delay direct LAN routing, and strictly Same-Account 1-Tap Cloud Auto-Discovery.
+Task T023 completed: Display settings customization feature implemented and verified.
 
 ## In Progress
-None. All tasks through T021 completed and verified on physical devices and unit tests.
+None. All tasks through T023 completed and verified.
 
 ## Stopped at
-- Completed Task T021:
+- Completed Task T023:
+  - Created new Display preference category:
+    - Added `ic_cat_display.xml` squircle gradient vector icon with monitor/display glyph.
+    - Added `display_customization_settings` entry in `root_preferences.xml` with title "Display" and summary "Customize homepage security pills, workbench tools, cards & navigation".
+    - Created `pref_display_customization.xml` preference screen with switches for:
+      - Security Posture Indicators: Firewall On (`pref_display_pill_firewall`), Antivirus Armed (`pref_display_pill_antivirus`), SOC & ML Armed (`pref_display_pill_soc_ml`), Ask AI Copilot (`pref_display_pill_ask_ai`), P2P Mesh Ready (`pref_display_pill_p2p_mesh`), VPN-Only Mode (`pref_display_pill_vpn_only`).
+      - Security Workbench Quick Tools: App Rules (`pref_display_action_app_rules`), HTTP Log (`pref_display_action_http_log`), App Gate (`pref_display_action_app_gate`), PCAP Logs (`pref_display_action_pcap_logs`).
+      - P2P Mesh & Navigation: P2P Encrypted Mesh Card (`pref_display_card_p2p_mesh`), Bottom Navigation P2P Tab (`pref_display_nav_p2p`).
+      - Reset: "Reset to Default Layout" (`pref_display_reset_defaults`) resetting all keys to `true` with confirmation dialog.
+    - Implemented `DisplaySettingsFragment.java` handling preference hierarchy and reset actions.
+    - Routed `display_customization_settings` in `SettingsActivity.java`.
+    - Added search indexing for Display and homepage layout keywords in `SettingsSearchDialog.java`.
+  - Responsive Home Screen Layout:
+    - Added row identifiers `posture_row_1`, `posture_row_2`, `posture_row_3`, and `workbench_action_tools_row` in `status.xml`.
+    - In `StatusFragment.java`, implemented `applyDisplayPreferences(View root)` and `adjustPillPair(...)`:
+      - Default state: preserves exact margins (`marginEnd=5dp`, `marginStart=5dp`) and visual styling.
+      - Disabling one pill in a pair: dynamically removes inner margin (`0dp`) so the remaining pill expands full width seamlessly.
+      - Disabling both pills in a row: collapses the row (`View.GONE`).
+      - Disabling all pills: collapses the entire posture bar container.
+      - Disabling workbench quick tools: `LinearLayout` automatically distributes remaining items evenly across row via `layout_weight="1"`.
+      - Disabling P2P mesh card: sets `p2p_mesh_section` to `View.GONE`.
+      - Re-evaluates layout dynamically on `onViewCreated()`, `onResume()`, and `onSharedPreferenceChanged()`.
+  - Dynamic Bottom Navigation Bar:
+    - In `MainActivity.java`, dynamically toggles `R.id.nav_bottom_p2p` visibility based on `KEY_NAV_P2P`.
+    - Material `BottomNavigationView` automatically recalculates item positions and distributes the remaining 4 items (`Home`, `Firewall`, `Antivirus`, `Settings`) evenly.
+  - Verification:
+    - Unit test `DisplayCustomizationTest.java` verifying key uniqueness, default enabled states, toggle persistence, and reset behavior (BUILD SUCCESSFUL).
+    - Full test suite `./gradlew testStandardDebugUnitTest` passed (32 actionable tasks, BUILD SUCCESSFUL).
+    - Assembled `./gradlew assembleStandardDebug` (BUILD SUCCESSFUL).
+    - Installed on connected physical device (`7f55c189`), verified settings navigation, toggle behavior, responsive navbar adaptation, and verified preferences in shared preferences XML.
   - Exit Node Profile Renaming & Security Sanitization:
     - Added `renameProfile(context, profileId, newName)` and `isValidProfileName(name)` in `GatewayProfileManager.java`.
     - Enforced maximum 20 characters length and strict regex whitelisting `^[a-zA-Z0-9 _.-]{1,20}$`.

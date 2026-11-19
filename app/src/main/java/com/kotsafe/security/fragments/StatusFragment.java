@@ -39,8 +39,10 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import com.kotsafe.security.fragments.prefs.DisplaySettingsFragment;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.Animation;
 import android.view.animation.DecelerateInterpolator;
@@ -250,6 +252,7 @@ public class StatusFragment extends Fragment implements AppStateListener, MenuPr
         }
         refreshCaptureConfiguration();
         refreshStatus();
+        applyDisplayPreferences(getView());
         updateGatewayCardUI();
         GatewayTelemetry.getInstance().addListener(mGatewayTelemetryListener);
         if(mActivity != null && mActivity.getState() == AppState.ready)
@@ -645,6 +648,7 @@ public class StatusFragment extends Fragment implements AppStateListener, MenuPr
 
         /* Important: call this after all the fields have been initialized */
         mActivity.setAppStateListener(this);
+        applyDisplayPreferences(view);
         refreshStatus();
     }
 
@@ -1916,5 +1920,106 @@ public class StatusFragment extends Fragment implements AppStateListener, MenuPr
         if (key != null && (key.startsWith("personal_gateway") || key.startsWith("p2p_"))) {
             updateGatewayCardUI();
         }
+
+        if (key != null && key.startsWith("pref_display_")) {
+            applyDisplayPreferences(getView());
+        }
+    }
+
+    private void applyDisplayPreferences(View root) {
+        if (root == null || getContext() == null) return;
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
+
+        boolean showFw = prefs.getBoolean(DisplaySettingsFragment.KEY_PILL_FIREWALL, true);
+        boolean showAv = prefs.getBoolean(DisplaySettingsFragment.KEY_PILL_ANTIVIRUS, true);
+        boolean showSoc = prefs.getBoolean(DisplaySettingsFragment.KEY_PILL_SOC_ML, true);
+        boolean showAi = prefs.getBoolean(DisplaySettingsFragment.KEY_PILL_ASK_AI, true);
+        boolean showP2p = prefs.getBoolean(DisplaySettingsFragment.KEY_PILL_P2P_MESH, true);
+        boolean showVpnOnly = prefs.getBoolean(DisplaySettingsFragment.KEY_PILL_VPN_ONLY, true);
+
+        boolean showActApps = prefs.getBoolean(DisplaySettingsFragment.KEY_ACTION_APP_RULES, true);
+        boolean showActHttp = prefs.getBoolean(DisplaySettingsFragment.KEY_ACTION_HTTP_LOG, true);
+        boolean showActGate = prefs.getBoolean(DisplaySettingsFragment.KEY_ACTION_APP_GATE, true);
+        boolean showActDumps = prefs.getBoolean(DisplaySettingsFragment.KEY_ACTION_PCAP_LOGS, true);
+
+        boolean showCardP2p = prefs.getBoolean(DisplaySettingsFragment.KEY_CARD_P2P_MESH, true);
+
+        // Row 1: Firewall & Antivirus
+        View vFw = root.findViewById(R.id.status_posture_firewall);
+        View vAv = root.findViewById(R.id.status_posture_antivirus);
+        View row1 = root.findViewById(R.id.posture_row_1);
+        adjustPillPair(row1, vFw, showFw, vAv, showAv);
+
+        // Row 2: Threat SOC & Ask AI
+        View vSoc = root.findViewById(R.id.status_posture_threats);
+        View vAi = root.findViewById(R.id.status_posture_ai);
+        View row2 = root.findViewById(R.id.posture_row_2);
+        adjustPillPair(row2, vSoc, showSoc, vAi, showAi);
+
+        // Row 3: P2P Mesh & VPN-Only
+        View vP2p = root.findViewById(R.id.status_posture_p2p);
+        View vVpn = root.findViewById(R.id.status_posture_vpn_only);
+        View row3 = root.findViewById(R.id.posture_row_3);
+        adjustPillPair(row3, vP2p, showP2p, vVpn, showVpnOnly);
+
+        // Entire posture bar
+        View postureBar = root.findViewById(R.id.security_posture_bar);
+        if (postureBar != null) {
+            boolean anyPillVisible = showFw || showAv || showSoc || showAi || showP2p || showVpnOnly;
+            postureBar.setVisibility(anyPillVisible ? View.VISIBLE : View.GONE);
+        }
+
+        // Workbench Action Tools Row
+        View actApps = root.findViewById(R.id.status_action_apps);
+        View actHttp = root.findViewById(R.id.status_action_http);
+        View actGate = root.findViewById(R.id.status_action_gate);
+        View actDumps = root.findViewById(R.id.status_action_dumps);
+        View actionRow = root.findViewById(R.id.workbench_action_tools_row);
+
+        if (actApps != null) actApps.setVisibility(showActApps ? View.VISIBLE : View.GONE);
+        if (actHttp != null) actHttp.setVisibility(showActHttp ? View.VISIBLE : View.GONE);
+        if (actGate != null) actGate.setVisibility(showActGate ? View.VISIBLE : View.GONE);
+        if (actDumps != null) actDumps.setVisibility(showActDumps ? View.VISIBLE : View.GONE);
+
+        if (actionRow != null) {
+            boolean anyActionVisible = showActApps || showActHttp || showActGate || showActDumps;
+            actionRow.setVisibility(anyActionVisible ? View.VISIBLE : View.GONE);
+        }
+
+        // P2P Encrypted Mesh Section
+        View p2pSection = root.findViewById(R.id.p2p_mesh_section);
+        if (p2pSection != null) {
+            p2pSection.setVisibility(showCardP2p ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void adjustPillPair(View row, View left, boolean showLeft, View right, boolean showRight) {
+        if (row == null || left == null || right == null) return;
+        if (!showLeft && !showRight) {
+            row.setVisibility(View.GONE);
+            return;
+        }
+        row.setVisibility(View.VISIBLE);
+        left.setVisibility(showLeft ? View.VISIBLE : View.GONE);
+        right.setVisibility(showRight ? View.VISIBLE : View.GONE);
+
+        int margin5dp = (int) (5 * getResources().getDisplayMetrics().density);
+
+        LinearLayout.LayoutParams lpLeft = (LinearLayout.LayoutParams) left.getLayoutParams();
+        LinearLayout.LayoutParams lpRight = (LinearLayout.LayoutParams) right.getLayoutParams();
+
+        if (showLeft && showRight) {
+            // Both visible: exact original layout with 5dp margin between them
+            lpLeft.setMarginEnd(margin5dp);
+            lpRight.setMarginStart(margin5dp);
+        } else if (showLeft) {
+            // Only left visible: remove end margin so it expands cleanly across the row
+            lpLeft.setMarginEnd(0);
+        } else {
+            // Only right visible: remove start margin so it expands cleanly across the row
+            lpRight.setMarginStart(0);
+        }
+        left.setLayoutParams(lpLeft);
+        right.setLayoutParams(lpRight);
     }
 }

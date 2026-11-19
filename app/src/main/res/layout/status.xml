@@ -32,6 +32,7 @@
 
             <!-- Row 1: Firewall & Antivirus -->
             <LinearLayout
+                android:id="@+id/posture_row_1"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
@@ -107,6 +108,7 @@
 
             <!-- Row 2: Threat SOC & AI Copilot -->
             <LinearLayout
+                android:id="@+id/posture_row_2"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
@@ -184,6 +186,7 @@
 
             <!-- Row 3: P2P Mesh Gateway & VPN-Only Apps -->
             <LinearLayout
+                android:id="@+id/posture_row_3"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
@@ -1248,6 +1251,7 @@
 
             <!-- Row 3: Live Quick Tools (Unique to Home) -->
             <LinearLayout
+                android:id="@+id/workbench_action_tools_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"

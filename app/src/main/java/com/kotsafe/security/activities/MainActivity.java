@@ -461,6 +461,15 @@ public class MainActivity extends BaseActivity {
         updateExitNodeBannerUI();
         refreshNotificationBadge();
 
+        if (mBottomNav != null && mBottomNav.getMenu() != null) {
+            SharedPreferences p = PreferenceManager.getDefaultSharedPreferences(this);
+            boolean showP2pNav = p.getBoolean(com.kotsafe.security.fragments.prefs.DisplaySettingsFragment.KEY_NAV_P2P, true);
+            MenuItem p2pItem = mBottomNav.getMenu().findItem(R.id.nav_bottom_p2p);
+            if (p2pItem != null && p2pItem.isVisible() != showP2pNav) {
+                p2pItem.setVisible(showP2pNav);
+            }
+        }
+
         // Mandatory Authentication: Ensure active session or guest mode is present
         boolean isAuthenticated = KotSafeUserManager.isUserAuthenticated(this);
         boolean isGuest = KotSafeUserManager.isGuestMode(this);

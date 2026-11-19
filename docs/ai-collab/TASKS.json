@@ -187,5 +187,23 @@
     "status": "done",
     "created": "2026-11-19 19:02 IST",
     "updated": "2026-11-19 20:43 IST"
+  },
+  {
+    "id": "T022",
+    "title": "Deep source review and phased engineering implementation plan (no code changes)",
+    "detail": "Verify existing controls across Android, website/backend, desktop and intelligence; document evidence, gaps, acceptance tests and rollout order.",
+    "owner": "Codex",
+    "status": "done",
+    "created": "2026-11-19 20:56 IST",
+    "updated": "2026-11-19 21:00 IST"
+  },
+  {
+    "id": "T023",
+    "title": "Implement Display settings feature for customizable homepage pills, workbench action buttons, P2P mesh card, and responsive bottom navbar P2P tab",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-11-19 20:57 IST",
+    "updated": "2026-11-19 21:13 IST"
   }
 ]

@@ -102,6 +102,15 @@
         app:icon="@drawable/ic_cat_analytics"
         app:iconSpaceReserved="true" />
 
+    <!-- Display -->
+    <Preference
+        android:key="display_customization_settings"
+        app:key="display_customization_settings"
+        app:title="Display"
+        app:summary="Customize homepage security pills, workbench tools, cards &amp; navigation"
+        app:icon="@drawable/ic_cat_display"
+        app:iconSpaceReserved="true" />
+
     <!-- Appearance and Language -->
     <Preference
         android:key="appearance_language_settings"
