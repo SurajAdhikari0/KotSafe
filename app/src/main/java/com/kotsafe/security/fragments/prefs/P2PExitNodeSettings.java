@@ -280,6 +280,47 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
         Preference telemRefresh = findPreference("personal_gateway_telemetry_refresh");
         if (telemRefresh != null) telemRefresh.setOnPreferenceClickListener(refreshClickListener);
 
+        SwitchPreference shareHostGps = findPreference("pref_p2p_share_host_gps");
+        if (shareHostGps != null) {
+            shareHostGps.setOnPreferenceChangeListener((preference, newValue) -> {
+                boolean enable = (boolean) newValue;
+                if (enable) {
+                    com.kotsafe.security.model.DeviceLocationManager dlm =
+                            com.kotsafe.security.model.DeviceLocationManager.getInstance(requireContext());
+                    if (!dlm.hasLocationPermission()) {
+                        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1092);
+                    }
+                }
+                return true;
+            });
+        }
+
+        SwitchPreference routeExitGps = findPreference("pref_p2p_route_exit_node_gps");
+        if (routeExitGps != null) {
+            boolean isFullPower = com.kotsafe.security.p2p.ExitNodeGpsRouter.isFullPowerEdition();
+            if (!isFullPower) {
+                routeExitGps.setEnabled(false);
+                routeExitGps.setSummary("Available exclusively in KotSafe Full-Power Edition");
+            } else {
+                routeExitGps.setOnPreferenceChangeListener((preference, newValue) -> {
+                    boolean enable = (boolean) newValue;
+                    if (enable) {
+                        com.kotsafe.security.p2p.ExitNodeGpsRouter router =
+                                com.kotsafe.security.p2p.ExitNodeGpsRouter.getInstance(requireContext());
+                        if (!router.isMockLocationGranted()) {
+                            showMockLocationDialog();
+                            return false;
+                        } else {
+                            router.startMockLocationProvider();
+                        }
+                    } else {
+                        com.kotsafe.security.p2p.ExitNodeGpsRouter.getInstance(requireContext()).stopMockLocationProvider();
+                    }
+                    return true;
+                });
+            }
+        }
+
         mActiveBackendProvider = BackendProviderFactory.getConfigured(requireContext());
 
         // Exit Mode Switch
@@ -668,6 +709,23 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
                     if (mClientEnabled != null) mClientEnabled.setChecked(false);
                     updateLiveStatusUI();
                 })
+                .show();
+    }
+
+    private void showMockLocationDialog() {
+        Context ctx = getSafeContext();
+        if (ctx == null) return;
+        new AlertDialog.Builder(ctx)
+                .setTitle("Mock Location Setup Required")
+                .setMessage("To allow KotSafe to provide the Exit Node's physical GPS location to other Android apps, enable Developer Options and choose KotSafe as your 'Mock location app'.")
+                .setPositiveButton("Open Settings", (dialog, which) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+                    } catch (Exception e) {
+                        Toast.makeText(ctx, "Could not open Developer Options. Please open manually.", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 

@@ -1,22 +1,29 @@
 # Current State
-## Update — 19 November 2026, Antigravity (T024)
+## Update — 20 November 2026, Antigravity (T025)
 
-- Task T024 completed: Fix Bloom Filter false-positive enforcement and demote probabilistic hits to triage/suspicious candidates.
-- Remediated finding F01 from engineering audit:
-  - In `AntivirusScanEngine.java`: probabilistic Bloom filter matches demoted from automatic `THREAT_MALICIOUS` to `THREAT_SUSPICIOUS` triage candidate. Stopped automatic permanent SQLite block insertion (`sigDb.blockHash`) on Bloom-only hits. Exact matches in `BuiltInThreatSignatureCatalog` remain authoritative `THREAT_MALICIOUS`.
-  - In `SecurityBlocklistManager.java`: removed probabilistic Bloom filter lookups from `isHashBlocked()` and `isFastBlocked()`. Confirmed blocks are strictly authoritative rules in `SecurityRulesDb`. Added `isHashProbableThreat()` for advisory triage.
-  - In `DownloadFolderWatcher.java`: demoted Bloom hits from hard "Known Malicious Signature" blocks to advisory `SUSPICIOUS` triage candidates with medium severity alert.
-- Verification: Added `BloomFilterTriagePolicyTest.java` (passed). Full test suite `./gradlew testStandardDebugUnitTest` passed (32/32 tasks). Assembled `./gradlew assembleStandardDebug` cleanly. Installed and verified live on physical test device (`7f55c189`), process running smoothly (PID 4805).
+- Task T025 completed: Exit Node GPS Geo-Matching in Full-Power Edition (Mock Location Routing).
+- Implemented GPS coordinate synchronization between Exit Node and paired Client:
+  - Host side: Added `pref_p2p_share_host_gps` ("Share Host GPS Location") in `P2PHubActivity.java`, `P2PExitNodeSettings.java`, and `personal_gateway_preferences.xml`. When active, genuine physical coordinates are retrieved via `DeviceLocationManager` and streamed over the encrypted P2P control channel.
+  - Client side (`fullPower` only): Added `<uses-permission android:name="android.permission.ACCESS_MOCK_LOCATION" />` in `app/src/fullPower/AndroidManifest.xml`. Created `ExitNodeGpsRouter.java` registering Android test providers for `LocationManager.GPS_PROVIDER` and `NETWORK_PROVIDER` to inject the Exit Node's coordinates so any app on the phone requesting location receives the Exit Node's GPS.
+  - Standard flavor isolation: Kept mock location permissions and active routing exclusive to `fullPower`, leaving the `standard` build 100% compliant with Google Play Store policies.
+  - UI & Developer Options: Added "Match Exit Node GPS Location" toggle with setup dialog guiding users to select KotSafe as the Mock Location app.
+- Verification: Added `ExitNodeGpsRouterTest.java` (passed). Full unit test suite passed. Assembled `./gradlew assembleFullPowerDebug` cleanly. Installed onto connected device (`7f55c189`), verified UI switches on both Host and Client tabs, and confirmed Mock Location dialog trigger.
 
-Last updated: 2026-11-19 23:33 IST by Antigravity
+Last updated: 2026-11-20 00:15 IST by Antigravity
 
 ## Goal right now
-Task T024 completed: Bloom Filter false-positive enforcement hardened and verified.
+Task T025 completed: Exit Node GPS Geo-Matching implemented, tested, and deployed in Full-Power edition.
 
 ## In Progress
-None. All tasks through T024 completed and verified.
+None. All tasks through T025 completed and verified.
 
 ## Stopped at
+- Completed Task T025:
+  - Added `ACCESS_MOCK_LOCATION` in `app/src/fullPower/AndroidManifest.xml`.
+  - Created `ExitNodeGpsRouter.java` managing mock location injection.
+  - Streamed genuine Exit Node GPS coordinates in `P2PExitNodeService.java` and ingested them in `CustomHttpProvider.java`.
+  - Added UI toggles in `activity_p2p_hub.xml`, `P2PHubActivity.java`, and `personal_gateway_preferences.xml`.
+  - Installed `KotSafe-fullPower-debug.apk` on physical device (`7f55c189`).
 - Completed Task T024:
   - Demoted probabilistic Bloom filter hits from irreversible malware blocks to `THREAT_SUSPICIOUS` triage candidates in `AntivirusScanEngine.java`.
   - Removed Bloom filter false-positive triggers from `SecurityBlocklistManager.isHashBlocked` and `isFastBlocked`.

@@ -2,6 +2,25 @@
 
 Short updates from each AI or contributor.
 
+## 2026-11-20 00:15 IST | Antigravity | Task T025 Complete: Exit Node GPS Geo-Matching in Full-Power Edition
+
+- **Completed Task:** T025 [done] Implement Exit Node GPS Geo-Matching in Full-Power Edition (Mock Location Routing).
+- **Features Implemented:**
+  - `app/src/fullPower/AndroidManifest.xml`: Added `ACCESS_MOCK_LOCATION` permission strictly for `fullPower` builds.
+  - `app/src/main/java/com/kotsafe/security/p2p/ExitNodeGpsRouter.java`: Created mock location router injecting Exit Node coordinates into Android's `GPS_PROVIDER` and `NETWORK_PROVIDER`.
+  - `app/src/main/java/com/kotsafe/security/model/P2PExitNodeService.java`: Stream genuine Exit Node coordinates when `pref_p2p_share_host_gps` is enabled.
+  - `app/src/main/java/com/kotsafe/security/model/backend/CustomHttpProvider.java`: Ingest `gps` telemetry object and route to `ExitNodeGpsRouter`.
+  - `app/src/main/res/layout/activity_p2p_hub.xml` & `P2PHubActivity.java`: Added "Share Host GPS Location" switch on Host tab and "Match Exit Node GPS Location" toggle with Mock Location developer setup dialog on Client tab.
+  - `app/src/main/res/xml/personal_gateway_preferences.xml` & `P2PExitNodeSettings.java`: Added matching preference entries.
+  - `app/src/test/java/com/kotsafe/security/p2p/ExitNodeGpsRouterTest.java`: Added unit test.
+- **Actual Tests Run & Passed:**
+  - `ExitNodeGpsRouterTest.java`: 3/3 passed.
+  - `./gradlew testStandardDebugUnitTest`: BUILD SUCCESSFUL (all 32 actionable tasks passed).
+  - `./gradlew assembleFullPowerDebug`: BUILD SUCCESSFUL (48 actionable tasks passed).
+  - Device Installation: Streamed install of `KotSafe-fullPower-debug.apk` to connected device (`7f55c189`). Verified UI toggles and dialog prompt.
+- **Next:** Ready for next engineering task or review.
+
+
 ## 2026-11-19 23:33 IST | Antigravity | Task T024 Complete: Bloom Filter False-Positive Hardening & Triage Policy
 
 - **Completed Task:** T024 [done] Fix Bloom Filter false-positive enforcement: demote probabilistic hits to SUSPICIOUS triage and prevent automatic hash blocking.
@@ -501,3 +520,7 @@ Implement Display settings feature for customizable homepage pills, workbench ac
 ## 2026-11-19 23:33 IST | Antigravity | Task completed: T024
 
 Fix Bloom Filter false-positive enforcement: demote probabilistic hits to SUSPICIOUS triage and prevent automatic hash blocking
+
+## 2026-11-20 00:12 IST | Antigravity | Task completed: T025
+
+Implement Exit Node GPS Geo-Matching in Full-Power Edition (Mock Location Routing)

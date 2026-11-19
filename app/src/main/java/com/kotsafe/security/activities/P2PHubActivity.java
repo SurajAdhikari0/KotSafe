@@ -1,5 +1,6 @@
 package com.kotsafe.security.activities;
 
+import android.Manifest;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -41,6 +42,8 @@ import com.kotsafe.security.fragments.prefs.P2PExitNodeSettings;
 import com.kotsafe.security.model.CaptureSettings;
 import com.kotsafe.security.model.KotSafeUserManager;
 import com.kotsafe.security.model.Prefs;
+import com.kotsafe.security.model.DeviceLocationManager;
+import com.kotsafe.security.p2p.ExitNodeGpsRouter;
 import com.kotsafe.security.model.BackendProvider;
 import com.kotsafe.security.model.P2PExitNodeServer;
 import com.kotsafe.security.model.P2PExitNodeService;
@@ -106,6 +109,9 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     private View mBtnClientCheckLeak;
     private SwitchCompat mSwitchClientKillSwitch;
     private SwitchCompat mSwitchClientLocalLan;
+    private View mLayoutClientRouteGps;
+    private SwitchCompat mSwitchClientRouteGps;
+    private SwitchCompat mSwitchHostShareGps;
 
     // Timezone Sentinel
     private View mCardTimezoneAdvisory;
@@ -205,6 +211,7 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         mBtnRegenerateQr = findViewById(R.id.btn_regenerate_qr);
         mSwitchHostLowBattery = findViewById(R.id.switch_host_low_battery);
         mSwitchHostWifiOnly = findViewById(R.id.switch_host_wifi_only);
+        mSwitchHostShareGps = findViewById(R.id.switch_host_share_gps);
 
         mSwitchClient = findViewById(R.id.switch_client_enable);
         mTvClientStatusBadge = findViewById(R.id.tv_client_status_badge);
@@ -228,6 +235,12 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         mBtnClientCheckLeak = findViewById(R.id.btn_client_check_leak);
         mSwitchClientKillSwitch = findViewById(R.id.switch_client_kill_switch);
         mSwitchClientLocalLan = findViewById(R.id.switch_client_local_lan);
+        mLayoutClientRouteGps = findViewById(R.id.layout_client_route_gps);
+        mSwitchClientRouteGps = findViewById(R.id.switch_client_route_gps);
+        if (mLayoutClientRouteGps != null) {
+            boolean isFullPower = com.kotsafe.security.p2p.ExitNodeGpsRouter.isFullPowerEdition();
+            mLayoutClientRouteGps.setVisibility(isFullPower ? View.VISIBLE : View.GONE);
+        }
 
         mCardTimezoneAdvisory = findViewById(R.id.card_timezone_advisory);
         mTvTimezoneAdvisoryText = findViewById(R.id.tv_timezone_advisory_text);
@@ -348,6 +361,25 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
                 if (!buttonView.isPressed()) return;
                 mPrefs.edit().putBoolean(GatewayPreferenceKeys.HOST_WIFI_ONLY, isChecked).apply();
                 Toast.makeText(this, isChecked ? "📶 Wi-Fi only hosting enabled" : "Wi-Fi only hosting disabled", Toast.LENGTH_SHORT).show();
+            });
+        }
+
+        if (mSwitchHostShareGps != null) {
+            mSwitchHostShareGps.setChecked(mPrefs.getBoolean("pref_p2p_share_host_gps", false));
+            mSwitchHostShareGps.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (!buttonView.isPressed()) return;
+                if (isChecked) {
+                    DeviceLocationManager dlm = DeviceLocationManager.getInstance(this);
+                    if (!dlm.hasLocationPermission()) {
+                        androidx.core.app.ActivityCompat.requestPermissions(
+                                this,
+                                new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
+                                1092
+                        );
+                    }
+                }
+                mPrefs.edit().putBoolean("pref_p2p_share_host_gps", isChecked).apply();
+                Toast.makeText(this, isChecked ? "📍 Exit Node GPS sharing enabled" : "GPS sharing disabled", Toast.LENGTH_SHORT).show();
             });
         }
     }
@@ -568,6 +600,44 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
                 }
             });
         }
+
+        if (mSwitchClientRouteGps != null) {
+            boolean routeGpsOn = mPrefs.getBoolean(ExitNodeGpsRouter.PREF_ROUTE_EXIT_NODE_GPS, false);
+            mSwitchClientRouteGps.setChecked(routeGpsOn);
+            mSwitchClientRouteGps.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (!buttonView.isPressed()) return;
+                if (isChecked) {
+                    ExitNodeGpsRouter router = ExitNodeGpsRouter.getInstance(this);
+                    if (!router.isMockLocationGranted()) {
+                        buttonView.setChecked(false);
+                        showMockLocationDialog();
+                    } else {
+                        mPrefs.edit().putBoolean(ExitNodeGpsRouter.PREF_ROUTE_EXIT_NODE_GPS, true).apply();
+                        router.startMockLocationProvider();
+                        Toast.makeText(this, "🛰️ Exit Node GPS Geo-Matching enabled", Toast.LENGTH_SHORT).show();
+                    }
+                } else {
+                    mPrefs.edit().putBoolean(ExitNodeGpsRouter.PREF_ROUTE_EXIT_NODE_GPS, false).apply();
+                    ExitNodeGpsRouter.getInstance(this).stopMockLocationProvider();
+                    Toast.makeText(this, "Exit Node GPS Geo-Matching disabled", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+    }
+
+    private void showMockLocationDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("Mock Location Setup Required")
+                .setMessage("To allow KotSafe to provide the Exit Node's physical GPS location to other Android apps, enable Developer Options and choose KotSafe as your 'Mock location app'.")
+                .setPositiveButton("Open Settings", (dialog, which) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
+                    } catch (Exception e) {
+                        Toast.makeText(this, "Could not open Developer Options. Please open manually.", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void startQrScanFlow() {

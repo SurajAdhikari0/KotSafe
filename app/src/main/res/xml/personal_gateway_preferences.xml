@@ -66,6 +66,12 @@
             android:key="personal_gateway_exit_revoke"
             app:title="@string/gateway_exit_revoke_title"
             app:summary="@string/gateway_exit_revoke_summary" />
+        <SwitchPreference
+            app:key="pref_p2p_share_host_gps"
+            app:title="Share Host GPS Location"
+            app:summary="Stream genuine device GPS coordinates to paired clients for geo-matching"
+            app:icon="@drawable/ic_location_dot"
+            app:defaultValue="false" />
     </PreferenceCategory>
 
     <PreferenceCategory
@@ -141,6 +147,12 @@
             android:key="personal_gateway_disconnect"
             app:title="@string/gateway_disconnect_title"
             app:summary="@string/gateway_disconnect_summary" />
+        <SwitchPreference
+            app:key="pref_p2p_route_exit_node_gps"
+            app:title="Match Exit Node GPS Location"
+            app:summary="Directs Android apps to receive Exit Node GPS coordinates instead of yours"
+            app:icon="@drawable/ic_location_dot"
+            app:defaultValue="false" />
     </PreferenceCategory>
 
     <PreferenceCategory

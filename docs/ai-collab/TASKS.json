@@ -214,5 +214,14 @@
     "status": "done",
     "created": "2026-11-19 23:11 IST",
     "updated": "2026-11-19 23:33 IST"
+  },
+  {
+    "id": "T025",
+    "title": "Implement Exit Node GPS Geo-Matching in Full-Power Edition (Mock Location Routing)",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-11-19 23:59 IST",
+    "updated": "2026-11-20 00:12 IST"
   }
 ]

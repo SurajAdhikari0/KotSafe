@@ -796,6 +796,21 @@ public class CustomHttpProvider implements BackendProvider {
                         com.kotsafe.security.p2p.GatewayTelemetry.getInstance().update(
                                 battery, charging, plug, ssid, signal, streams, uptime, netType, carrier
                         );
+                        org.json.JSONObject gps = msg.optJSONObject("gps");
+                        if (gps != null) {
+                            com.kotsafe.security.p2p.ExitNodeGpsRouter router = com.kotsafe.security.p2p.ExitNodeGpsRouter.getInstance();
+                            if (router != null) {
+                                router.onExitNodeGpsReceived(
+                                        gps.optDouble("lat", 0.0),
+                                        gps.optDouble("lng", 0.0),
+                                        gps.optDouble("alt", 0.0),
+                                        (float) gps.optDouble("acc", 10.0),
+                                        (float) gps.optDouble("speed", 0.0),
+                                        (float) gps.optDouble("bearing", 0.0),
+                                        gps.optLong("time", System.currentTimeMillis())
+                                );
+                            }
+                        }
                         return;
                     }
 

@@ -79,6 +79,14 @@
             app:icon="@drawable/ic_lock_open_alt"
             app:iconSpaceReserved="true"
             app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreference
+            app:key="pref_p2p_share_host_gps"
+            app:title="Share Host GPS Location"
+            app:summary="Stream genuine device GPS coordinates to paired clients over encrypted mesh"
+            app:icon="@drawable/ic_location_dot"
+            app:iconSpaceReserved="true"
+            app:defaultValue="false" />
     </PreferenceCategory>
 
     <!-- ═══════════════════════════════════════════════════ -->
@@ -163,6 +171,14 @@
             app:summary="Clears paired exit node settings and restores direct local traffic"
             app:icon="@drawable/ic_close"
             app:iconSpaceReserved="true" />
+
+        <SwitchPreference
+            app:key="pref_p2p_route_exit_node_gps"
+            app:title="Match Exit Node GPS Location (Full Power)"
+            app:summary="Directs Android apps to receive the Exit Node's GPS coordinates instead of yours"
+            app:icon="@drawable/ic_location_dot"
+            app:iconSpaceReserved="true"
+            app:defaultValue="false" />
     </PreferenceCategory>
 
     <!-- ═══════════════════════════════════════════════════ -->

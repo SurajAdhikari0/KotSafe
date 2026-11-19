@@ -51,6 +51,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.location.Location;
 import android.os.Build;
 import android.os.IBinder;
 
@@ -470,6 +471,27 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
             msg.put("batteryGuard", mBatteryGuardActive);
             if (hostIp != null && !hostIp.isEmpty()) {
                 msg.put("exitIp", hostIp);
+            }
+
+            boolean shareGps = prefs.getBoolean("pref_p2p_share_host_gps", false);
+            if (shareGps) {
+                try {
+                    DeviceLocationManager dlm = DeviceLocationManager.getInstance(this);
+                    if (dlm.hasLocationPermission()) {
+                        Location loc = dlm.getLastKnownLocation();
+                        if (loc != null) {
+                            JSONObject gpsObj = new JSONObject();
+                            gpsObj.put("lat", loc.getLatitude());
+                            gpsObj.put("lng", loc.getLongitude());
+                            if (loc.hasAltitude()) gpsObj.put("alt", loc.getAltitude());
+                            if (loc.hasAccuracy()) gpsObj.put("acc", loc.getAccuracy());
+                            if (loc.hasSpeed()) gpsObj.put("speed", loc.getSpeed());
+                            if (loc.hasBearing()) gpsObj.put("bearing", loc.getBearing());
+                            gpsObj.put("time", loc.getTime());
+                            msg.put("gps", gpsObj);
+                        }
+                    }
+                } catch (Exception ignored) {}
             }
 
             provider.sendTelemetry(pairingToken, msg);

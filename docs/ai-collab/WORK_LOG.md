@@ -16,6 +16,35 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-11-20 00:15 | Antigravity
+- **My prompt:** Implement Task T025: Exit Node GPS Geo-Matching exclusively in the Full-Power edition so apps on the client receive the Exit Node's physical GPS coordinates instead of the client's location.
+- **Plan:**
+  1. Add `ACCESS_MOCK_LOCATION` permission strictly in `app/src/fullPower/AndroidManifest.xml`.
+  2. Implement `ExitNodeGpsRouter.java` to register Android test providers for `GPS_PROVIDER` and `NETWORK_PROVIDER` and inject Exit Node coordinates when running in `fullPower`.
+  3. Stream physical coordinates from Exit Node via `DeviceLocationManager` in `P2PExitNodeService.java` when `pref_p2p_share_host_gps` is enabled.
+  4. Ingest GPS telemetry in `CustomHttpProvider.java` and deliver to `ExitNodeGpsRouter`.
+  5. Add UI toggles in `activity_p2p_hub.xml`, `P2PHubActivity.java`, and `personal_gateway_preferences.xml` with Developer Options Mock Location setup dialog.
+  6. Add unit test `ExitNodeGpsRouterTest.java`, assemble `fullPower` APK (`./gradlew assembleFullPowerDebug`), and install on connected test device (`7f55c189`).
+- **Changes:**
+  - `app/src/fullPower/AndroidManifest.xml`: Added `ACCESS_MOCK_LOCATION`.
+  - `app/src/main/java/com/kotsafe/security/p2p/ExitNodeGpsRouter.java`: Created GPS routing engine.
+  - `app/src/main/java/com/kotsafe/security/model/P2PExitNodeService.java`: Added GPS streaming in telemetry.
+  - `app/src/main/java/com/kotsafe/security/model/backend/CustomHttpProvider.java`: Added telemetry GPS payload routing.
+  - `app/src/main/res/layout/activity_p2p_hub.xml` & `P2PHubActivity.java`: Added Host share GPS switch and Client match GPS switch with Mock Location dialog.
+  - `app/src/main/res/xml/personal_gateway_preferences.xml` & `P2PExitNodeSettings.java`: Added preference screen options.
+  - `app/src/test/java/com/kotsafe/security/p2p/ExitNodeGpsRouterTest.java`: Added unit tests.
+  - `docs/ai-collab/TASKS.json`: Completed Task T025.
+  - `docs/ai-collab/CURRENT_STATE.md`: Updated current state.
+  - `docs/ai-collab/PROGRESS.md`: Added progress record.
+- **Result:**
+  - `ExitNodeGpsRouterTest.java`: 3/3 passed.
+  - `./gradlew testStandardDebugUnitTest`: BUILD SUCCESSFUL.
+  - `./gradlew assembleFullPowerDebug`: BUILD SUCCESSFUL.
+  - Deployed `KotSafe-fullPower-debug.apk` to test device (`7f55c189`): Streamed install successful, verified UI toggles, and confirmed Mock Location dialog trigger.
+- **Stopped at:** Task T025 completed and verified.
+- **Next:** Ready for next engineering priority or user review.
+
+
 ### 2026-11-19 23:33 | Antigravity
 - **My prompt:** Implement Task T024 to remediate engineering finding F01: Demote Bloom filter probabilistic hits from hard MALICIOUS verdicts to SUSPICIOUS triage candidates and prevent automatic hash blocking.
 - **Plan:**
