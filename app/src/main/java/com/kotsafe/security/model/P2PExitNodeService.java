@@ -474,7 +474,9 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
 
             provider.sendTelemetry(pairingToken, msg);
 
-            // Enterprise cloud database sync for active P2P mesh node
+            // Enterprise cloud database sync for active P2P mesh node and personal account discovery
+            String hostBundle = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.HOST_PAIRING_BUNDLE, "");
+
             com.kotsafe.security.model.CloudSyncManager.getInstance(this).publishP2PNodeState(
                     pairingToken,
                     "KotSafe Node (" + (carrier != null && !carrier.isEmpty() ? carrier : "Mobile Mesh") + ")",
@@ -483,7 +485,8 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
                     hostIp != null ? hostIp : "",
                     8095,
                     0,
-                    activeStreams
+                    activeStreams,
+                    hostBundle
             );
         } catch (Exception e) {
             Log.w(TAG, "Failed to broadcast telemetry: " + e.getMessage());
@@ -642,6 +645,7 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
         mDebounceHandler.removeCallbacksAndMessages(null);
         P2PExitNodeServer.getInstance().stop();
         com.kotsafe.security.p2p.DirectPunchCoordinator.getInstance().stop();
+        com.kotsafe.security.model.CloudSyncManager.getInstance(this).clearP2PNodeState();
 
         try {
             SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(this);

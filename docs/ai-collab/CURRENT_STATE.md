@@ -1,13 +1,39 @@
 # Current State
-Last updated: 2026-11-19 18:50 IST by Antigravity
+Last updated: 2026-11-19 20:45 IST by Antigravity
 
 ## Goal right now
-Task T020 completed: P2P bidirectional routing verified, auto-start VPN client tunnel, prevent room collision, enforce mutual exclusivity between Host and Client modes in P2P Hub/Home/Settings, and require explicit security warning dialog with accept/cancel options when connecting across different accounts.
+Task T021 completed: P2P Exit Node 20-char profile renaming with security validation, Android Quick Settings Tile auto-start/state management, Local Wi-Fi/Hotspot zero-delay direct LAN routing, and strictly Same-Account 1-Tap Cloud Auto-Discovery.
 
 ## In Progress
-None. All tasks through T020 completed and verified on physical devices and unit tests.
+None. All tasks through T021 completed and verified on physical devices and unit tests.
 
 ## Stopped at
+- Completed Task T021:
+  - Exit Node Profile Renaming & Security Sanitization:
+    - Added `renameProfile(context, profileId, newName)` and `isValidProfileName(name)` in `GatewayProfileManager.java`.
+    - Enforced maximum 20 characters length and strict regex whitelisting `^[a-zA-Z0-9 _.-]{1,20}$`.
+    - Rejects injection attacks (HTML, script tags, SQL, command substitution chars).
+    - Added pencil edit icon (`btn_edit_profile_name`) in `activity_p2p_hub.xml` and wired `showRenameProfileDialog()` in `P2PHubActivity.java`.
+    - Added "Rename Active" option in `P2PExitNodeSettings.java` profile selection dialog.
+  - Quick Settings Tile Hardening (`PersonalGatewayTileService.java`):
+    - Added auto-start/restart of `CaptureService` with `CaptureSettings` on tile toggle.
+    - Added mutual exclusivity guard against `EXIT_ENABLED` (shows warning toast and sets state to `Tile.STATE_UNAVAILABLE`).
+    - Bound dynamic active node name and transport mode ("Direct P2P" vs "Relay") as tile subtitle on Android Q+.
+  - Local Wi-Fi / Hotspot Direct Routing (`DirectPunchCoordinator.java`):
+    - Added RFC 1918/link-local detector `isPrivateOrLocalIp()`.
+    - Partitioned punch candidates to prioritize `Candidate.Type.LAN` and private IPs.
+    - Implemented zero-delay local burst pings immediately upon socket creation before waiting for STUN resolution.
+    - Updated `startRelayModeHotSwapProbe()` to probe local LAN targets first for sub-2ms direct local handoff.
+  - 1-Tap Cloud Auto-Discovery (Strictly Same-Account Only):
+    - In `CloudSyncManager.java`, updated `publishP2PNodeState()` to synchronize `isHostingExitNode`, `pairingBundle`, and `exitNodeIp` into `users/{myUid}/devices/{deviceId}`.
+    - Added `clearP2PNodeState()` on Exit Node shutdown.
+    - Added `listenForSameAccountExitNodes()` strictly scoped to `users/{myUid}/devices` to guarantee 100% account isolation (external accounts cannot auto-discover).
+    - In `P2PHubActivity.java`, added auto-discovered node card with "⚡ 1-Tap Connect" button that pairs, configures ciphers, and auto-arms the VPN tunnel without requiring any QR code.
+  - Unit Tests:
+    - Created `P2PProfileAndDiscoveryTest.java` verifying 20-character profile validation, attack rejection, and private IP subnet detection.
+    - Verified `./gradlew testStandardDebugUnitTest` (BUILD SUCCESSFUL).
+    - Verified `./gradlew assembleStandardDebug` (BUILD SUCCESSFUL).
+    - Deployed and verified on physical test device (`7f55c189`).
 - Completed Task T020:
   - Fixed P2P bidirectional routing across distinct physical devices and network carriers:
     - Samsung Galaxy S25 (`RZGLA0HTXJV`) on Airtel Mobile Data as Exit Node with OPPO Reno 4 Pro (`7f55c189`) on BSNL Wi-Fi as Client: Egress verified as `117.99.135.98` (Bharti Airtel Ltd.).

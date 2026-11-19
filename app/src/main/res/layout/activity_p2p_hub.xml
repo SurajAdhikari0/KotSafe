@@ -615,6 +615,86 @@
                         app:tint="@color/cardWorkbenchSubtext" />
                 </LinearLayout>
 
+                <!-- 1-Tap Auto-Discovered Exit Node Card (Same Account Only) -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/card_client_auto_discovered"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:visibility="gone"
+                    app:cardCornerRadius="14dp"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="1.5dp"
+                    app:cardBackgroundColor="@color/cardBackground"
+                    app:strokeColor="#10B981">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="⚡ AUTO-DISCOVERED EXIT NODE"
+                                android:textSize="10sp"
+                                android:textStyle="bold"
+                                android:letterSpacing="0.08"
+                                android:textColor="#10B981" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="SAME ACCOUNT"
+                                android:textSize="9sp"
+                                android:textStyle="bold"
+                                android:textColor="#10B981"
+                                android:paddingHorizontal="6dp"
+                                android:paddingVertical="2dp"
+                                android:background="@drawable/badge_pill_proto" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tv_discovered_device_name"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:text="KotSafe Sentinel Device"
+                            android:textSize="14sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/cardWorkbenchText" />
+
+                        <TextView
+                            android:id="@+id/tv_discovered_device_subtext"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Online &amp; hosting on your account. Tap to connect with zero QR code needed."
+                            android:textSize="11sp"
+                            android:textColor="@color/cardWorkbenchSubtext" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btn_auto_discover_connect"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:text="⚡ 1-Tap Connect"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:textStyle="bold"
+                            app:cornerRadius="10dp"
+                            app:backgroundTint="#10B981" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
                 <!-- Active Gateway Status Card -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/card_client_active_profile"
@@ -662,15 +742,34 @@
                                 android:background="@drawable/badge_pill_proto" />
                         </LinearLayout>
 
-                        <TextView
-                            android:id="@+id/tv_client_node_name"
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="No paired exit node"
-                            android:textSize="14sp"
-                            android:textStyle="bold"
-                            android:textColor="@color/cardWorkbenchText" />
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tv_client_node_name"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="No paired exit node"
+                                android:textSize="14sp"
+                                android:textStyle="bold"
+                                android:textColor="@color/cardWorkbenchText" />
+
+                            <ImageView
+                                android:id="@+id/btn_edit_profile_name"
+                                android:layout_width="28dp"
+                                android:layout_height="28dp"
+                                android:padding="4dp"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:contentDescription="Rename Exit Node"
+                                android:src="@drawable/ic_edit"
+                                android:tint="@color/p2pAccent"
+                                android:visibility="gone" />
+                        </LinearLayout>
 
                         <TextView
                             android:id="@+id/tv_client_node_telemetry"

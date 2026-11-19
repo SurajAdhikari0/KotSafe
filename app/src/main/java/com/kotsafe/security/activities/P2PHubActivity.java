@@ -84,6 +84,16 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     private TextView mTvClientNodeTelemetry;
     private View mBtnClientScanQr;
     private View mBtnClientPasteCode;
+    private ImageView mBtnEditProfileName;
+
+    // 1-Tap Same-Account Auto-Discovery
+    private View mCardClientAutoDiscovered;
+    private TextView mTvDiscoveredDeviceName;
+    private TextView mTvDiscoveredDeviceSubtext;
+    private View mBtnAutoDiscoverConnect;
+    private com.google.firebase.firestore.ListenerRegistration mSameAccountDiscoveryReg;
+    private String mDiscoveredBundle;
+    private String mDiscoveredModel;
 
     // Client Telemetry HUD
     private View mLayoutClientTelemetryHud;
@@ -154,6 +164,7 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
             ensureClientRelayLoopbackRunning();
             ensureVpnServiceRunning();
         }
+        startSameAccountDiscovery();
         updateHostUI();
         updateClientUI();
         updateTelemetryUI();
@@ -163,6 +174,13 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     protected void onPause() {
         super.onPause();
         GatewayTelemetry.getInstance().removeListener(this);
+        stopSameAccountDiscovery();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        stopSameAccountDiscovery();
     }
 
     @Override
@@ -194,6 +212,12 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         mTvClientNodeTelemetry = findViewById(R.id.tv_client_node_telemetry);
         mBtnClientScanQr = findViewById(R.id.btn_client_scan_qr);
         mBtnClientPasteCode = findViewById(R.id.btn_client_paste_code);
+        mBtnEditProfileName = findViewById(R.id.btn_edit_profile_name);
+
+        mCardClientAutoDiscovered = findViewById(R.id.card_client_auto_discovered);
+        mTvDiscoveredDeviceName = findViewById(R.id.tv_discovered_device_name);
+        mTvDiscoveredDeviceSubtext = findViewById(R.id.tv_discovered_device_subtext);
+        mBtnAutoDiscoverConnect = findViewById(R.id.btn_auto_discover_connect);
 
         mLayoutClientTelemetryHud = findViewById(R.id.layout_client_telemetry_hud);
         mTvClientPingJitter = findViewById(R.id.tv_client_ping_jitter);
@@ -488,6 +512,14 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
 
         mBtnClientScanQr.setOnClickListener(v -> startQrScanFlow());
         mBtnClientPasteCode.setOnClickListener(v -> showPastePairingDialog());
+
+        if (mBtnEditProfileName != null) {
+            mBtnEditProfileName.setOnClickListener(v -> showRenameProfileDialog());
+        }
+
+        if (mBtnAutoDiscoverConnect != null) {
+            mBtnAutoDiscoverConnect.setOnClickListener(v -> handleAutoDiscoverConnect());
+        }
 
         if (mBtnClientCheckLeak != null) {
             mBtnClientCheckLeak.setOnClickListener(v -> {
@@ -816,6 +848,9 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         GatewayProfile activeProfile = GatewayProfileManager.getActiveProfile(this);
         if (activeProfile != null && activeProfile.name != null && !activeProfile.name.isEmpty()) {
             mTvClientNodeName.setText(activeProfile.name);
+            if (mBtnEditProfileName != null) {
+                mBtnEditProfileName.setVisibility(View.VISIBLE);
+            }
             if (clientOn) {
                 mTvClientStatusBadge.setText("🟢 ACTIVE ROUTE");
                 mTvClientStatusBadge.setTextColor(Color.parseColor("#00E676"));
@@ -832,6 +867,9 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
             }
         } else {
             mTvClientNodeName.setText("No paired exit node");
+            if (mBtnEditProfileName != null) {
+                mBtnEditProfileName.setVisibility(View.GONE);
+            }
             mTvClientStatusBadge.setText("⚪ STANDBY");
             mTvClientStatusBadge.setTextColor(Color.parseColor("#38BDF8"));
             mTvClientNodeTelemetry.setText("Scan a pairing QR code or paste link to configure gateway");
@@ -926,6 +964,145 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
             }
         } else {
             mLayoutClientTelemetryHud.setVisibility(View.GONE);
+        }
+    }
+
+    private void showRenameProfileDialog() {
+        GatewayProfile activeProfile = GatewayProfileManager.getActiveProfile(this);
+        if (activeProfile == null) {
+            Toast.makeText(this, "No active exit node to rename", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        final EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setText(activeProfile.name);
+        input.setSelection(input.getText().length());
+        input.setFilters(new android.text.InputFilter[]{ new android.text.InputFilter.LengthFilter(20) });
+
+        android.widget.FrameLayout container = new android.widget.FrameLayout(this);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        container.setPadding(pad, pad / 2, pad, 0);
+        container.addView(input);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Rename Exit Node")
+                .setMessage("Enter a custom name (up to 20 characters, alphanumeric & spaces):")
+                .setView(container)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    String newName = input.getText().toString().trim();
+                    if (!GatewayProfileManager.isValidProfileName(newName)) {
+                        Toast.makeText(this, "Invalid name! Must be 1-20 characters: letters, digits, spaces, dots, dashes only.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    boolean success = GatewayProfileManager.renameProfile(this, activeProfile.id, newName);
+                    if (success) {
+                        updateClientUI();
+                        Toast.makeText(this, "Exit node renamed to: " + newName, Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(this, "Failed to update profile name", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void startSameAccountDiscovery() {
+        stopSameAccountDiscovery();
+        mSameAccountDiscoveryReg = com.kotsafe.security.model.CloudSyncManager.getInstance(this)
+                .listenForSameAccountExitNodes(new com.kotsafe.security.model.CloudSyncManager.SameAccountExitNodeDiscoveryListener() {
+                    @Override
+                    public void onDiscovered(String deviceId, String model, String pairingBundle, String exitIp) {
+                        mDiscoveredBundle = pairingBundle;
+                        mDiscoveredModel = model;
+                        if (mCardClientAutoDiscovered != null) {
+                            mCardClientAutoDiscovered.setVisibility(View.VISIBLE);
+                        }
+                        if (mTvDiscoveredDeviceName != null) {
+                            mTvDiscoveredDeviceName.setText(model + " (Online Exit Node)");
+                        }
+                        if (mTvDiscoveredDeviceSubtext != null) {
+                            String sub = "Online on your account" + (exitIp != null && !exitIp.isEmpty() ? " • IP: " + exitIp : "") + ". Tap below to connect without scanning QR.";
+                            mTvDiscoveredDeviceSubtext.setText(sub);
+                        }
+                    }
+
+                    @Override
+                    public void onDiscoveryCleared() {
+                        mDiscoveredBundle = null;
+                        mDiscoveredModel = null;
+                        if (mCardClientAutoDiscovered != null) {
+                            mCardClientAutoDiscovered.setVisibility(View.GONE);
+                        }
+                    }
+                });
+    }
+
+    private void stopSameAccountDiscovery() {
+        if (mSameAccountDiscoveryReg != null) {
+            try {
+                mSameAccountDiscoveryReg.remove();
+            } catch (Exception ignored) {}
+            mSameAccountDiscoveryReg = null;
+        }
+    }
+
+    private void handleAutoDiscoverConnect() {
+        if (mDiscoveredBundle == null || mDiscoveredBundle.isEmpty()) {
+            Toast.makeText(this, "Auto-discovered node is no longer available", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        try {
+            SecurePairingBundle bundle = SecurePairingBundle.parse(mDiscoveredBundle);
+            if (bundle == null || bundle.room == null || bundle.pairingSecret == null) {
+                Toast.makeText(this, "Invalid pairing bundle from discovered node", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            // Mutual exclusivity guard: Exit Node mode must not be running
+            boolean exitOn = mPrefs.getBoolean(GatewayPreferenceKeys.EXIT_ENABLED, false);
+            if (exitOn) {
+                new AlertDialog.Builder(this)
+                        .setTitle("Exit Node Hosting Active")
+                        .setMessage("Exit Node Hosting is currently active. Please turn off Exit Node Hosting before routing client traffic.")
+                        .setIcon(android.R.drawable.ic_dialog_alert)
+                        .setPositiveButton("OK", null)
+                        .show();
+                return;
+            }
+
+            // Create profile with sanitized name (max 20 chars)
+            String rawName = (mDiscoveredModel != null && !mDiscoveredModel.isEmpty()) ? mDiscoveredModel : "KotSafe Node";
+            String cleanName = rawName.replaceAll("[^a-zA-Z0-9 _.-]", "").trim();
+            if (cleanName.length() > 20) {
+                cleanName = cleanName.substring(0, 20).trim();
+            }
+            if (cleanName.isEmpty()) {
+                cleanName = "My Exit Node";
+            }
+
+            String profileId = "auto_" + bundle.room;
+            GatewayProfile profile = new GatewayProfile(
+                    profileId,
+                    cleanName,
+                    mDiscoveredBundle,
+                    "client_" + bundle.room,
+                    System.currentTimeMillis()
+            );
+
+            GatewayProfileManager.saveProfile(this, profile);
+            GatewayProfileManager.setActiveProfile(this, profile);
+
+            // Configure cipher & enable client mode
+            CustomHttpProvider.configureCipher(bundle.room, bundle.pairingSecret);
+            enableClientMode();
+            updateClientUI();
+
+            Toast.makeText(this, "⚡ 1-Tap Connected to " + cleanName + "!", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Log.e(TAG, "Failed 1-Tap Auto-Discover connection: " + e.getMessage());
+            Toast.makeText(this, "1-Tap Connection error: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 

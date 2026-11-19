@@ -40,7 +40,7 @@ public class PersonalGatewayTileService extends TileService {
         boolean exitEnabled = prefs.getBoolean(GatewayPreferenceKeys.EXIT_ENABLED, false);
 
         if (exitEnabled) {
-            Toast.makeText(ctx, "Personal Gateway is currently hosting as Exit Node", Toast.LENGTH_SHORT).show();
+            Toast.makeText(ctx, "Exit Node hosting is active. Turn off Host mode before connecting as Client.", Toast.LENGTH_LONG).show();
             updateTileState();
             return;
         }
@@ -51,13 +51,26 @@ public class PersonalGatewayTileService extends TileService {
                     .putBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false)
                     .putBoolean(Prefs.PREF_SOCKS5_ENABLED_KEY, false)
                     .apply();
-            Toast.makeText(ctx, "Personal Gateway tunnel stopped", Toast.LENGTH_SHORT).show();
+            Toast.makeText(ctx, "Personal Gateway tunnel disconnected", Toast.LENGTH_SHORT).show();
+
+            // Restart VPN capture without SOCKS5 tunnel
+            if (com.kotsafe.security.CaptureService.isServiceActive()) {
+                com.kotsafe.security.model.CaptureSettings settings = com.kotsafe.security.CaptureService.getCaptureSettings();
+                com.kotsafe.security.CaptureService.stopService();
+                if (settings != null) {
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                        android.content.Intent intent = new android.content.Intent(ctx, com.kotsafe.security.CaptureService.class);
+                        intent.putExtra("settings", settings);
+                        androidx.core.content.ContextCompat.startForegroundService(ctx, intent);
+                    }, 500);
+                }
+            }
         } else {
             // Check if pairing exists
             String bundle = prefs.getString(GatewayPreferenceKeys.PAIRING_BUNDLE, "");
             String token = prefs.getString(Prefs.PREF_P2P_BACKEND_PAIRING, "");
             if (bundle.isEmpty() && token.isEmpty()) {
-                Toast.makeText(ctx, "Pair with an Exit Node in Settings first", Toast.LENGTH_LONG).show();
+                Toast.makeText(ctx, "Pair with an Exit Node in P2P Hub or Settings first", Toast.LENGTH_LONG).show();
                 updateTileState();
                 return;
             }
@@ -72,18 +85,28 @@ public class PersonalGatewayTileService extends TileService {
                     .putBoolean(Prefs.PREF_SOCKS5_AUTH_ENABLED_KEY, false)
                     .apply();
 
-            Toast.makeText(ctx, "Personal Gateway tunnel active", Toast.LENGTH_SHORT).show();
-        }
+            com.kotsafe.security.p2p.GatewayProfile activeProfile =
+                    com.kotsafe.security.p2p.GatewayProfileManager.getActiveProfile(ctx);
+            String nodeName = activeProfile != null && activeProfile.name != null ? activeProfile.name : "Exit Node";
+            Toast.makeText(ctx, "Personal Gateway connected: " + nodeName, Toast.LENGTH_SHORT).show();
 
-        if (com.kotsafe.security.CaptureService.isServiceActive()) {
-            com.kotsafe.security.model.CaptureSettings settings = com.kotsafe.security.CaptureService.getCaptureSettings();
-            if (settings != null) {
+            // Auto-start or restart CaptureService to route traffic through local SOCKS5 tunnel
+            if (com.kotsafe.security.CaptureService.isServiceActive()) {
+                com.kotsafe.security.model.CaptureSettings settings = com.kotsafe.security.CaptureService.getCaptureSettings();
                 com.kotsafe.security.CaptureService.stopService();
                 new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                    com.kotsafe.security.model.CaptureSettings s = settings != null ? settings :
+                            new com.kotsafe.security.model.CaptureSettings(ctx, prefs);
                     android.content.Intent intent = new android.content.Intent(ctx, com.kotsafe.security.CaptureService.class);
-                    intent.putExtra("settings", settings);
+                    intent.putExtra("settings", s);
                     androidx.core.content.ContextCompat.startForegroundService(ctx, intent);
                 }, 500);
+            } else {
+                com.kotsafe.security.model.CaptureSettings settings =
+                        new com.kotsafe.security.model.CaptureSettings(ctx, prefs);
+                android.content.Intent intent = new android.content.Intent(ctx, com.kotsafe.security.CaptureService.class);
+                intent.putExtra("settings", settings);
+                androidx.core.content.ContextCompat.startForegroundService(ctx, intent);
             }
         }
 
@@ -102,16 +125,22 @@ public class PersonalGatewayTileService extends TileService {
         tile.setIcon(Icon.createWithResource(ctx, R.drawable.ic_bolt));
         tile.setLabel(getString(R.string.p2p_exit_node_title));
 
-        if (clientEnabled) {
-            tile.setState(Tile.STATE_ACTIVE);
+        if (exitEnabled) {
+            // Exit node hosting is active; client cannot be enabled
+            tile.setState(Tile.STATE_UNAVAILABLE);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                boolean direct = GatewayTelemetry.getInstance().isDirectP2PActive();
-                tile.setSubtitle(direct ? "Direct P2P UDP" : "Relay Tunnel");
+                tile.setSubtitle("Exit Node Hosting Active");
             }
-        } else if (exitEnabled) {
+        } else if (clientEnabled) {
             tile.setState(Tile.STATE_ACTIVE);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                tile.setSubtitle("Host Exit Active");
+                com.kotsafe.security.p2p.GatewayProfile active =
+                        com.kotsafe.security.p2p.GatewayProfileManager.getActiveProfile(ctx);
+                boolean direct = GatewayTelemetry.getInstance().isDirectP2PActive();
+                String name = active != null && active.name != null && !active.name.isEmpty()
+                        ? active.name
+                        : "Connected";
+                tile.setSubtitle(name + (direct ? " • Direct P2P" : " • Relay"));
             }
         } else {
             tile.setState(Tile.STATE_INACTIVE);

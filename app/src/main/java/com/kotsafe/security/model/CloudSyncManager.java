@@ -238,12 +238,23 @@ public class CloudSyncManager {
         });
     }
 
+    public interface SameAccountExitNodeDiscoveryListener {
+        void onDiscovered(String deviceId, String model, String pairingBundle, String exitIp);
+        void onDiscoveryCleared();
+    }
+
     /**
-     * Publish or update P2P Exit Node state in mesh registry
+     * Publish or update P2P Exit Node state in mesh registry and user account devices
      */
     public void publishP2PNodeState(String nodeId, String nodeName, String nodeType,
                                    String status, String publicIp, int port,
                                    long bandwidthBytes, int activePeers) {
+        publishP2PNodeState(nodeId, nodeName, nodeType, status, publicIp, port, bandwidthBytes, activePeers, null);
+    }
+
+    public void publishP2PNodeState(String nodeId, String nodeName, String nodeType,
+                                   String status, String publicIp, int port,
+                                   long bandwidthBytes, int activePeers, String pairingBundle) {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
             FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
@@ -269,7 +280,116 @@ public class CloudSyncManager {
                     .set(node, SetOptions.merge())
                     .addOnSuccessListener(unused -> Log.i(TAG, "P2P Node state updated: " + nodeId))
                     .addOnFailureListener(e -> Log.e(TAG, "P2P Node update failed: " + e.getMessage()));
+
+            // Synchronize with user's personal hardware device inventory for same-account auto-discovery
+            if (user != null) {
+                String myDeviceId = getDeviceId();
+                Map<String, Object> devExit = new HashMap<>();
+                devExit.put("isHostingExitNode", "ACTIVE".equals(status) || "STANDBY".equals(status));
+                devExit.put("exitNodeId", nodeId);
+                devExit.put("exitNodeName", nodeName);
+                devExit.put("exitNodeStatus", status != null ? status : "STANDBY");
+                devExit.put("exitNodeIp", publicIp != null ? publicIp : "");
+                devExit.put("exitNodePort", port);
+                if (pairingBundle != null && !pairingBundle.isEmpty()) {
+                    devExit.put("pairingBundle", pairingBundle);
+                }
+                devExit.put("lastExitHeartbeat", FieldValue.serverTimestamp());
+
+                db.collection(COL_USERS).document(user.getUid())
+                        .collection(COL_DEVICES).document(myDeviceId)
+                        .set(devExit, SetOptions.merge())
+                        .addOnSuccessListener(u -> Log.d(TAG, "Device exit state synchronized to user account"))
+                        .addOnFailureListener(e -> Log.w(TAG, "Device exit state sync deferred: " + e.getMessage()));
+            }
         });
+    }
+
+    /**
+     * Clear active P2P Exit Node state when host mode terminates
+     */
+    public void clearP2PNodeState() {
+        mExecutor.execute(() -> {
+            FirebaseFirestore db = getDb();
+            FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+            if (db == null || user == null) return;
+
+            String myDeviceId = getDeviceId();
+            Map<String, Object> devExit = new HashMap<>();
+            devExit.put("isHostingExitNode", false);
+            devExit.put("exitNodeStatus", "OFFLINE");
+            devExit.put("pairingBundle", "");
+            devExit.put("lastExitHeartbeat", FieldValue.serverTimestamp());
+
+            db.collection(COL_USERS).document(user.getUid())
+                    .collection(COL_DEVICES).document(myDeviceId)
+                    .set(devExit, SetOptions.merge());
+        });
+    }
+
+    /**
+     * Listens in real-time for other devices logged into the EXACT SAME KotSafe account
+     * that are currently hosting an Exit Node.
+     *
+     * Security Guarantee:
+     * Strictly queries under users/{myUid}/devices. Devices owned by other accounts cannot
+     * be queried here, guaranteeing 100% account isolation.
+     */
+    public synchronized ListenerRegistration listenForSameAccountExitNodes(SameAccountExitNodeDiscoveryListener listener) {
+        if (listener == null) return null;
+        FirebaseFirestore db = getDb();
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (db == null || user == null) {
+            listener.onDiscoveryCleared();
+            return null;
+        }
+
+        String myUid = user.getUid();
+        String myDeviceId = getDeviceId();
+
+        return db.collection(COL_USERS).document(myUid)
+                .collection(COL_DEVICES)
+                .whereEqualTo("isHostingExitNode", true)
+                .addSnapshotListener((snapshots, error) -> {
+                    if (error != null || snapshots == null || snapshots.isEmpty()) {
+                        new Handler(Looper.getMainLooper()).post(listener::onDiscoveryCleared);
+                        return;
+                    }
+
+                    boolean foundOther = false;
+                    for (DocumentSnapshot doc : snapshots.getDocuments()) {
+                        String devId = doc.getString("deviceId");
+                        if (devId == null || devId.isEmpty()) devId = doc.getId();
+                        if (myDeviceId.equals(devId)) {
+                            // Skip our own hardware
+                            continue;
+                        }
+
+                        String bundle = doc.getString("pairingBundle");
+                        if (bundle != null && !bundle.isEmpty()) {
+                            String model = doc.getString("model");
+                            if (model == null || model.isEmpty()) {
+                                model = doc.getString("exitNodeName");
+                            }
+                            if (model == null || model.isEmpty()) {
+                                model = "KotSafe Device";
+                            }
+                            String exitIp = doc.getString("exitNodeIp");
+                            final String fModel = model;
+                            final String fBundle = bundle;
+                            final String fDevId = devId;
+                            final String fExitIp = exitIp != null ? exitIp : "";
+                            new Handler(Looper.getMainLooper()).post(() ->
+                                    listener.onDiscovered(fDevId, fModel, fBundle, fExitIp));
+                            foundOther = true;
+                            break;
+                        }
+                    }
+
+                    if (!foundOther) {
+                        new Handler(Looper.getMainLooper()).post(listener::onDiscoveryCleared);
+                    }
+                });
     }
 
     /**

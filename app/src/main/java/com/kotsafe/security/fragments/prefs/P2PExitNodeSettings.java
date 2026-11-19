@@ -48,6 +48,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.widget.EditText;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -985,11 +986,52 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
                     }
                     updateLiveStatusUI();
                 })
+                .setPositiveButton("Rename Active", (dialog, which) -> {
+                    showRenameProfileDialog(ctx, activeId);
+                })
                 .setNeutralButton("Delete Active", (dialog, which) -> {
                     if (!activeId.isEmpty()) {
                         com.kotsafe.security.p2p.GatewayProfileManager.deleteProfile(ctx, activeId);
                         Toast.makeText(ctx, "Deleted active gateway", Toast.LENGTH_SHORT).show();
                         updateLiveStatusUI();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showRenameProfileDialog(Context ctx, String profileId) {
+        if (ctx == null || profileId == null || profileId.isEmpty()) return;
+        com.kotsafe.security.p2p.GatewayProfile active = com.kotsafe.security.p2p.GatewayProfileManager.getActiveProfile(ctx);
+        if (active == null) return;
+
+        final EditText input = new EditText(ctx);
+        input.setSingleLine(true);
+        input.setText(active.name);
+        input.setSelection(input.getText().length());
+        input.setFilters(new android.text.InputFilter[]{ new android.text.InputFilter.LengthFilter(20) });
+
+        android.widget.FrameLayout container = new android.widget.FrameLayout(ctx);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        container.setPadding(pad, pad / 2, pad, 0);
+        container.addView(input);
+
+        new AlertDialog.Builder(ctx)
+                .setTitle("Rename Exit Node")
+                .setMessage("Enter a custom name (up to 20 characters, alphanumeric & spaces):")
+                .setView(container)
+                .setPositiveButton("Save", (dialog, which) -> {
+                    String newName = input.getText().toString().trim();
+                    if (!com.kotsafe.security.p2p.GatewayProfileManager.isValidProfileName(newName)) {
+                        Toast.makeText(ctx, "Invalid name! Must be 1-20 characters: letters, digits, spaces, dots, dashes only.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    boolean success = com.kotsafe.security.p2p.GatewayProfileManager.renameProfile(ctx, profileId, newName);
+                    if (success) {
+                        updateLiveStatusUI();
+                        Toast.makeText(ctx, "Exit node renamed to: " + newName, Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(ctx, "Failed to update profile name", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)

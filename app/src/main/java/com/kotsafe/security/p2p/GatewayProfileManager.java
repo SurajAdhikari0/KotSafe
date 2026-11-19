@@ -166,6 +166,48 @@ public class GatewayProfileManager {
                 .getString(PREF_KEY_ACTIVE_PROFILE_ID, "");
     }
 
+    /**
+     * Validates whether a proposed profile name complies with strict security rules:
+     * - Must be between 1 and 20 characters long.
+     * - Whitelist allowed characters: alphanumeric, spaces, underscores, dots, hyphens.
+     * - Rejects script tags, HTML entities, SQL/shell injection meta-characters.
+     */
+    public static boolean isValidProfileName(String name) {
+        if (name == null) return false;
+        String trimmed = name.trim();
+        return trimmed.length() >= 1 && trimmed.length() <= 20 && trimmed.matches("^[a-zA-Z0-9 _.-]{1,20}$");
+    }
+
+    /**
+     * Renames an existing profile with strict input validation and security sanitization.
+     *
+     * @param context Application context
+     * @param profileId Unique ID of the profile to rename
+     * @param newName New display name (1-20 characters, whitelisted characters)
+     * @return true if successfully renamed, false if validation failed or profile not found
+     */
+    public static synchronized boolean renameProfile(Context context, String profileId, String newName) {
+        if (context == null || profileId == null || !isValidProfileName(newName)) {
+            return false;
+        }
+
+        String sanitizedName = newName.trim();
+        List<GatewayProfile> list = getProfiles(context);
+        boolean found = false;
+        for (GatewayProfile p : list) {
+            if (p.id.equals(profileId)) {
+                p.name = sanitizedName;
+                found = true;
+                break;
+            }
+        }
+
+        if (found) {
+            saveProfiles(context, list);
+        }
+        return found;
+    }
+
     private static void saveProfiles(Context context, List<GatewayProfile> profiles) {
         JSONArray arr = new JSONArray();
         for (GatewayProfile p : profiles) {

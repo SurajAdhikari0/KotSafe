@@ -211,8 +211,18 @@ public class DirectPunchCoordinator {
             mRunning.set(true);
             mDirectReady.set(false);
 
+            // Start UDP listener immediately so we don't drop early incoming LAN pongs
+            mExecutor.execute(this::listenLoop);
+
+            // Zero-delay direct local Wi-Fi / Hotspot punch burst
+            List<InetSocketAddress> lanTargets = extractLanTargets(exitCandidates);
+            if (!lanTargets.isEmpty()) {
+                Log.i(TAG, "⚡ Detected " + lanTargets.size() + " local LAN/Hotspot endpoints. Firing zero-delay local bursts...");
+                mExecutor.execute(() -> sendImmediateLanBursts(lanTargets));
+            }
+
             mExecutor.execute(() -> {
-                // 1. Probe STUN with our socket to open outbound NAT mapping
+                // 1. Probe STUN with our socket to open outbound NAT mapping for WAN
                 StunClient.discoverPublicEndpointWithSocketAsync(mSocket, stunResult -> {
                     if (stunResult != null && stunResult.success) {
                         Log.i(TAG, "Client NAT hole punched via STUN: " + stunResult.publicIp + ":" + stunResult.publicPort);
@@ -222,9 +232,8 @@ public class DirectPunchCoordinator {
                             mSocket.setSoTimeout(0);
                         }
                     } catch (Exception ignored) {}
-                    mExecutor.execute(this::listenLoop);
 
-                    // 2. Fire simultaneous punch burst at all candidate endpoints (STUN reflexive + LAN)
+                    // 2. Fire simultaneous punch burst at all candidate endpoints (LAN prioritized + STUN reflexive)
                     sendPunchBursts(exitCandidates);
                 });
             });
@@ -267,7 +276,19 @@ public class DirectPunchCoordinator {
                     probeSocket.setSoTimeout(3000);
                     String probeRoom   = room;
                     byte[] probeSecret = secret != null ? secret.getBytes(java.nio.charset.StandardCharsets.UTF_8) : null;
-                    // Run STUN to open NAT mapping on probe socket
+
+                    // Immediately probe LAN targets with zero wait
+                    if (!mDirectReady.get() && exitCandidates != null) {
+                        for (Candidate c : exitCandidates) {
+                            if (c.type == Candidate.Type.LAN || isPrivateOrLocalIp(c.host)) {
+                                try {
+                                    sendControlPacket(MSG_PUNCH_PING, new InetSocketAddress(c.host, c.port), null);
+                                } catch (Exception ignored) {}
+                            }
+                        }
+                    }
+
+                    // Run STUN to open NAT mapping on probe socket for WAN candidates
                     StunClient.discoverPublicEndpointWithSocketAsync(probeSocket, stunResult -> {
                         if (!mDirectReady.get() && exitCandidates != null) {
                             // Fire punch bursts using the probe socket
@@ -299,24 +320,71 @@ public class DirectPunchCoordinator {
         }
     }
 
-    private void sendPunchBursts(List<Candidate> exitCandidates) {
-        List<InetSocketAddress> targets = new ArrayList<>();
+    public static boolean isPrivateOrLocalIp(String host) {
+        if (host == null || host.isEmpty()) return false;
+        if (host.startsWith("127.") || host.equals("localhost") || host.equals("::1")) return true;
+        if (host.startsWith("10.")) return true;
+        if (host.startsWith("192.168.")) return true;
+        if (host.startsWith("169.254.")) return true; // link-local / hotspot fallback
+        if (host.matches("^172\\.(1[6-9]|2[0-9]|3[0-1])\\..*")) return true;
+        return false;
+    }
+
+    private List<InetSocketAddress> extractLanTargets(List<Candidate> exitCandidates) {
+        List<InetSocketAddress> lan = new ArrayList<>();
+        if (exitCandidates == null) return lan;
         for (Candidate c : exitCandidates) {
-            if (c.type == Candidate.Type.STUN || c.type == Candidate.Type.LAN || c.type == Candidate.Type.UPNP_PUBLIC) {
+            if (c.type == Candidate.Type.LAN || isPrivateOrLocalIp(c.host)) {
                 try {
-                    targets.add(new InetSocketAddress(c.host, c.port));
+                    lan.add(new InetSocketAddress(c.host, c.port));
                 } catch (Exception ignored) {}
             }
         }
+        return lan;
+    }
+
+    private void sendImmediateLanBursts(List<InetSocketAddress> lanTargets) {
+        // Fire rapid zero-delay pings directly across local Wi-Fi / Hotspot
+        for (int i = 0; i < 4 && mRunning.get() && !mDirectReady.get(); i++) {
+            for (InetSocketAddress target : lanTargets) {
+                sendControlPacket(MSG_PUNCH_PING, target, null);
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+    }
+
+    private void sendPunchBursts(List<Candidate> exitCandidates) {
+        List<InetSocketAddress> lanTargets = new ArrayList<>();
+        List<InetSocketAddress> wanTargets = new ArrayList<>();
+        for (Candidate c : exitCandidates) {
+            if (c.type == Candidate.Type.STUN || c.type == Candidate.Type.LAN || c.type == Candidate.Type.UPNP_PUBLIC) {
+                try {
+                    InetSocketAddress addr = new InetSocketAddress(c.host, c.port);
+                    if (c.type == Candidate.Type.LAN || isPrivateOrLocalIp(c.host)) {
+                        lanTargets.add(addr);
+                    } else {
+                        wanTargets.add(addr);
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+
+        List<InetSocketAddress> targets = new ArrayList<>(lanTargets);
+        targets.addAll(wanTargets);
 
         if (targets.isEmpty()) {
             Log.w(TAG, "No valid STUN/LAN targets found among candidates");
             return;
         }
 
-        Log.i(TAG, "Firing punch bursts to " + targets.size() + " endpoints...");
+        Log.i(TAG, "Firing punch bursts to " + targets.size() + " endpoints (LAN prioritized: " + lanTargets.size() + ")...");
 
-        // Fire 5 packets spaced 150ms apart
+        // Fire 5 packets spaced 150ms apart (LAN endpoints hit first on every cycle)
         for (int round = 0; round < 5 && mRunning.get() && !mDirectReady.get(); round++) {
             for (InetSocketAddress target : targets) {
                 sendControlPacket(MSG_PUNCH_PING, target, null);

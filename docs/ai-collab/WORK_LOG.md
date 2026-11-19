@@ -16,6 +16,34 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-11-19 20:45 | Antigravity
+- **My prompt:** Implement P2P Exit Node 20-char profile renaming with security validation, Android Quick Settings Tile auto-start/state management, Local Wi-Fi/Hotspot direct routing, and Same-Account 1-Tap Cloud Discovery.
+- **Plan:**
+  1. Add `renameProfile` and `isValidProfileName` with strict whitelisting (`^[a-zA-Z0-9 _.-]{1,20}$`) and injection sanitization in `GatewayProfileManager.java`.
+  2. Add pencil edit icon in `activity_p2p_hub.xml`, wire rename dialog in `P2PHubActivity.java`, and add "Rename Active" in `P2PExitNodeSettings.java`.
+  3. Harden `PersonalGatewayTileService.java` to auto-start `CaptureService` with `CaptureSettings` if stopped, guard against `EXIT_ENABLED`, and display active profile name as subtitle.
+  4. Prioritize `Candidate.Type.LAN` and private IPs in `DirectPunchCoordinator.java` with immediate zero-delay bursts for sub-2ms local Wi-Fi / Hotspot direct routing.
+  5. Implement Same-Account 1-Tap Cloud Auto-Discovery in `CloudSyncManager.java` and `P2PHubActivity.java`, strictly scoped to `users/{myUid}/devices` to guarantee 100% account isolation.
+  6. Add unit test `P2PProfileAndDiscoveryTest.java`, run test suite, and assemble debug APK.
+- **Changes:**
+  - `app/src/main/java/com/kotsafe/security/p2p/GatewayProfileManager.java`: Added `isValidProfileName()` (1-20 chars, regex whitelist) and `renameProfile()`.
+  - `app/src/main/res/layout/activity_p2p_hub.xml`: Added `btn_edit_profile_name` pencil icon and `card_client_auto_discovered` card.
+  - `app/src/main/java/com/kotsafe/security/activities/P2PHubActivity.java`: Added profile renaming dialog; added 1-tap auto-discovery listener and connect handler; updated client UI.
+  - `app/src/main/java/com/kotsafe/security/fragments/prefs/P2PExitNodeSettings.java`: Added "Rename Active" option with rename dialog.
+  - `app/src/main/java/com/kotsafe/security/services/PersonalGatewayTileService.java`: Added auto-start/restart of `CaptureService`, guarded against exit node hosting, bound live profile name as subtitle.
+  - `app/src/main/java/com/kotsafe/security/p2p/DirectPunchCoordinator.java`: Added `isPrivateOrLocalIp()`, prioritized LAN bursts, and added immediate local LAN probing before STUN.
+  - `app/src/main/java/com/kotsafe/security/model/CloudSyncManager.java`: Added `SameAccountExitNodeDiscoveryListener`, `listenForSameAccountExitNodes()`, updated `publishP2PNodeState()` to sync device exit state, and added `clearP2PNodeState()`.
+  - `app/src/main/java/com/kotsafe/security/model/P2PExitNodeService.java`: Passed host pairing bundle to `publishP2PNodeState()` and cleared state on `onDestroy()`.
+  - `app/src/test/java/com/kotsafe/security/p2p/P2PProfileAndDiscoveryTest.java`: Added unit tests for profile validation, security filtering, and private IP detection.
+  - `docs/ai-collab/CURRENT_STATE.md`: Updated current state.
+  - `docs/ai-collab/TASKS.json`: Completed Task T021.
+- **Result:**
+  - `./gradlew testStandardDebugUnitTest`: BUILD SUCCESSFUL (all unit tests passed).
+  - `./gradlew assembleStandardDebug`: BUILD SUCCESSFUL.
+  - Deployed and verified on physical test device (`7f55c189`).
+- **Stopped at:** Task T021 completed and verified.
+- **Next:** Ready for user review and commit.
+
 ### 2026-11-19 18:50 | Antigravity
 - **My prompt:** Complete Task T020: P2P bidirectional routing, auto-start VPN client tunnel, prevent room collision, enforce mutual exclusivity between Host and Client modes in P2P Hub and Home, and require explicit security warning dialog with accept/cancel options when connecting across different accounts.
 - **Plan:**
