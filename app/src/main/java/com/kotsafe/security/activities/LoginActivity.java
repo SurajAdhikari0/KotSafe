@@ -45,6 +45,7 @@ import com.google.android.gms.tasks.Task;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
+import com.kotsafe.security.model.GeofenceAccessPolicy;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.auth.AuthCredential;
 import com.google.firebase.auth.AuthResult;
@@ -126,6 +127,11 @@ public class LoginActivity extends BaseActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_login);
 
+        if (GeofenceAccessPolicy.isDeviceRestricted(this)) {
+            GeofenceAccessPolicy.showRestrictedJurisdictionDialog(this);
+            return;
+        }
+
         mFromOnboarding = getIntent().getBooleanExtra(EXTRA_FROM_ONBOARDING, false);
 
         initGoogleSignInLauncher();
@@ -176,6 +182,10 @@ public class LoginActivity extends BaseActivity {
                 String email = currentUser.getEmail();
                 if (email != null && mEtEmail != null) {
                     mEtEmail.setText(email);
+                }
+                if (mLayoutAuthRequiredPill != null && mTvAuthRequiredPill != null) {
+                    mLayoutAuthRequiredPill.setVisibility(View.VISIBLE);
+                    mTvAuthRequiredPill.setText("Already signed in as " + (email != null ? email : "current user"));
                 }
             }
         }
@@ -488,6 +498,13 @@ public class LoginActivity extends BaseActivity {
             return;
         }
 
+        // 3. Enforce Regional Jurisdiction Geofence Guard
+        if (GeofenceAccessPolicy.isEmailRestricted(cleanEmail)) {
+            mTilEmail.setError("Access from accounts in this region (PK, BD, CN, AF) is restricted.");
+            mEtEmail.requestFocus();
+            return;
+        }
+
         // 3. Validate Password Constraints
         if (TextUtils.isEmpty(cleanPassword) || (mIsSignUpMode && cleanPassword.length() < 8)) {
             mTilPassword.setError(getString(R.string.invalid_password_error));
@@ -710,6 +727,13 @@ public class LoginActivity extends BaseActivity {
     }
 
     private void completeVerifiedSignIn(String userHandle, String uid) {
+        if (GeofenceAccessPolicy.isEmailRestricted(userHandle)) {
+            FirebaseAuth auth = getFirebaseAuth();
+            if (auth != null) auth.signOut();
+            GeofenceAccessPolicy.showRestrictedJurisdictionDialog(this);
+            return;
+        }
+
         FirebaseAuth auth = getFirebaseAuth();
         FirebaseUser user = auth == null ? null : auth.getCurrentUser();
         if (user == null || !uid.equals(user.getUid())) {
@@ -829,6 +853,42 @@ public class LoginActivity extends BaseActivity {
                         tvError.setText("Please enter a 6-digit Authenticator code or an 8-digit Backup code.");
                         tvError.setVisibility(View.VISIBLE);
                     }
+                    return;
+                }
+
+                if ("SERVER_MANAGED_2FA".equals(secret)) {
+                    btnSubmit.setEnabled(false);
+                    com.kotsafe.security.model.KotSafeUserManager.verifyServerTwoFactorCode(this, raw, new com.kotsafe.security.model.KotSafeUserManager.Callback<Boolean>() {
+                        @Override
+                        public void onSuccess(Boolean valid) {
+                            runOnUiThread(() -> {
+                                btnSubmit.setEnabled(true);
+                                if (Boolean.TRUE.equals(valid)) {
+                                    prefs.edit().putInt(KEY_2FA_FAILED_ATTEMPTS, 0).remove(KEY_2FA_LOCKOUT_UNTIL).apply();
+                                    if (mTwoFactorLockoutTimer != null) {
+                                        mTwoFactorLockoutTimer.cancel();
+                                        mTwoFactorLockoutTimer = null;
+                                    }
+                                    dialog.dismiss();
+                                    completeVerifiedSignIn(userHandle, uid);
+                                } else if (tvError != null) {
+                                    tvError.setText("Invalid verification or recovery code.");
+                                    tvError.setVisibility(View.VISIBLE);
+                                }
+                            });
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            runOnUiThread(() -> {
+                                btnSubmit.setEnabled(true);
+                                if (tvError != null) {
+                                    tvError.setText(message != null ? message : "Verification failed.");
+                                    tvError.setVisibility(View.VISIBLE);
+                                }
+                            });
+                        }
+                    });
                     return;
                 }
 

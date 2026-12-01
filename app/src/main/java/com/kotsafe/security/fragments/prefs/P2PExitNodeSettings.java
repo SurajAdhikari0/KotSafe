@@ -282,25 +282,29 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
 
         SwitchPreference shareHostGps = findPreference("pref_p2p_share_host_gps");
         if (shareHostGps != null) {
-            shareHostGps.setOnPreferenceChangeListener((preference, newValue) -> {
-                boolean enable = (boolean) newValue;
-                if (enable) {
-                    com.kotsafe.security.model.DeviceLocationManager dlm =
-                            com.kotsafe.security.model.DeviceLocationManager.getInstance(requireContext());
-                    if (!dlm.hasLocationPermission()) {
-                        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1092);
+            boolean isFullPower = com.kotsafe.security.p2p.ExitNodeGpsRouter.isFullPowerEdition();
+            if (!isFullPower) {
+                shareHostGps.setVisible(false);
+            } else {
+                shareHostGps.setOnPreferenceChangeListener((preference, newValue) -> {
+                    boolean enable = (boolean) newValue;
+                    if (enable) {
+                        com.kotsafe.security.model.DeviceLocationManager dlm =
+                                com.kotsafe.security.model.DeviceLocationManager.getInstance(requireContext());
+                        if (!dlm.hasLocationPermission()) {
+                            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1092);
+                        }
                     }
-                }
-                return true;
-            });
+                    return true;
+                });
+            }
         }
 
         SwitchPreference routeExitGps = findPreference("pref_p2p_route_exit_node_gps");
         if (routeExitGps != null) {
             boolean isFullPower = com.kotsafe.security.p2p.ExitNodeGpsRouter.isFullPowerEdition();
             if (!isFullPower) {
-                routeExitGps.setEnabled(false);
-                routeExitGps.setSummary("Available exclusively in KotSafe Full-Power Edition");
+                routeExitGps.setVisible(false);
             } else {
                 routeExitGps.setOnPreferenceChangeListener((preference, newValue) -> {
                     boolean enable = (boolean) newValue;
@@ -710,6 +714,27 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
                     updateLiveStatusUI();
                 })
                 .show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 1092) {
+            boolean granted = false;
+            for (int r : grantResults) {
+                if (r == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    granted = true;
+                    break;
+                }
+            }
+            SwitchPreference shareHostGps = findPreference("pref_p2p_share_host_gps");
+            if (shareHostGps != null) {
+                shareHostGps.setChecked(granted);
+            }
+            if (!granted && isAdded()) {
+                Toast.makeText(requireContext(), "Location permission is required to share GPS coordinates", Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     private void showMockLocationDialog() {

@@ -1,4 +1,149 @@
 # Current State
+## Update — 28 November 2026, Antigravity (Unified Cross-Platform 2FA & Dashboard Polish)
+
+- Implemented **Unified Cross-Platform 2FA** (Web + Android App + Desktop) backed by Laravel `TotpService`:
+  - `kotsafe-site/backend`: Added `TwoFactorController` (`/api/v1/auth/2fa/status`, `setup`, `enable`, `verify`, `disable`) with `Crypt`-encrypted secrets, 8 single-use hashed recovery codes, and `UnifiedTwoFactorTest` (`1 passed, 19 assertions`).
+  - `kotsafe-site` Web: Updated `assets/auth.js` (`enforceTwoFactorGate`, `mark2faVerified`) to challenge signed-in sessions when `twoFactorEnabled === true`, and replaced the stub in `profile.html` with a live 2FA setup/disable + recovery-codes modal. Pushed to `origin/main` (`da3ac26`).
+  - `KotSafe` Android: Updated `KotSafeUserManager.java` (`SERVER_MANAGED_2FA` sentinel + `verifyServerTwoFactorCode`) and `LoginActivity.java` so web-enrolled 2FA is verified against `/api/v1/auth/2fa/verify` during Android sign-in.
+  - Also completed dashboard animated Overview charts/heatmap/table, Threat Map (`#threatmap`), MITRE ATT&CK matrix (`#mitre`), interactive `#header-avatar` quick settings, global `auth.js` dropdown settings, and unified `profile.html` light/dark styling (`c43354d`, `745299c`, `fb9e8c4`, `b4b3234`, `c89c207`).
+- Verification:
+  - `UnifiedTwoFactorTest`: 1 passed (19 assertions).
+  - `node --check` on `assets/auth.js`: passed.
+  - `./gradlew testStandardDebugUnitTest`: BUILD SUCCESSFUL (1m 37s).
+
+## Update — 28 November 2026, Antigravity (Web Dashboard Security & P2P Telemetry)
+
+- Implemented all 4 phases of the KotSafe Web User Dashboard upgrade in `/home/kali/Documents/kotsafe-website/kotsafe-site/`:
+  - `assets/device-commands.js`: Generalized `KotSafeDeviceCommands.create(command, firestore, now)` for all 6 Firestore-permitted commands (`REMOTE_SCAN`, `REMOTE_ARM`, `REMOTE_DISARM`, `REMOTE_KILL_SWITCH`, `ISOLATE_WORKSTATION`, `RESTORE_WORKSTATION`), preserving `scan(...)`.
+  - `dashboard.html`, `assets/dashboard.css`, `assets/dashboard.js`:
+    - **Fleet Security Score & Checkup (`#overview`):** 0–100 score from device posture, 7-day check-in, 2FA status, and active rules with clickable fix-it links; 2FA warning banner (`#mfa-warning-banner`) and `#account-2fa` indicator.
+    - **Device Posture, Live Commands & Lifecycle (`#devices`):** Online/Recent/Offline pills, Firewall/Antivirus/Threats Blocked badges, live per-device `commands` listener (`PENDING`/`EXECUTED`/`FAILED`/`EXPIRED`), remote defense buttons with `<dialog id="confirm-dialog">` confirmation for destructive actions, and device Unlink.
+    - **P2P Data Transfer & Mesh Analytics (`#p2p`, `#overview`):** Live `p2p_nodes` (`status`, `activePeers`, `bandwidthBytes`, `countryName`) and `p2p_sessions` (`clientUid`/`hostUid`) totals split by Hosted vs. Client + session history list.
+    - **Security Activity & Bulk Rules (`#activity`, `#firewall`):** Unified `#activity` feed merging `users/{uid}/securityLogs` and `security_events` with filters/search; JSON export and bulk domain/JSON import in `#firewall`.
+    - **Exportable Security Report (`#overview`, `#account`):** JSON download (`#export-report`, `#account-export-btn`) and `@media print` summary (`#print-report`).
+- Android P2P telemetry wiring in `/home/kali/Documents/KotSafe`:
+  - `GatewayTelemetry.java`: Added `getTotalBytes()`.
+  - `P2PExitNodeService.java`: Replaced hardcoded `0` with `GatewayTelemetry.getInstance().getTotalBytes()` in `publishP2PNodeState(...)`.
+  - `CustomHttpProvider.java`: Wired `CloudSyncManager.recordP2PSession(...)` in `stopRelayLoopback()` when `totalBytes > 0`.
+- Verification:
+  - `node --check` on `device-commands.js` & `dashboard.js`: passed; DOM ID check: `69/69` IDs matched, `0` missing.
+  - `tests/firestore` (`npm test` against Firebase Emulator): `11/11` tests passed (added coverage for all 6 `KotSafeDeviceCommands.create` commands and `securityLogs`/`security_events` owner-only reads).
+  - `./gradlew testStandardDebugUnitTest`: BUILD SUCCESSFUL (all unit tests passed after fixing pre-existing `co/*` typo in `OfflineMalwareBloomFilter.java:1`).
+
+## Update — 20 November 2026, Antigravity (T033)
+
+- Task T033 completed: Hide P2P Encrypted Mesh live telemetry chips row ("⚡ Direct P2P", "🔒 Zero-Trust Egress", ping, battery, network) when P2P is off.
+- Changes:
+  - `StatusFragment.java`: In `updateGatewayCardUI()`, updated the off-state handler (`!clientOn && !exitOn`) from `mGatewayCardTelemetryRow.setVisibility(View.VISIBLE)` to `mGatewayCardTelemetryRow.setVisibility(View.GONE)`. The telemetry chips row is now strictly hidden when P2P is disabled, and only shown when P2P is actively connected and routing traffic.
+  - `status.xml`: Updated `@+id/gateway_card_telemetry_row` layout definition with `android:visibility="gone"` and `tools:visibility="visible"` to prevent layout flicker prior to runtime telemetry evaluation.
+- Verification:
+  - Full unit test suite `./gradlew testStandardDebugUnitTest`: BUILD SUCCESSFUL (all unit tests passed).
+  - Both flavors assembled: `./gradlew assembleStandardDebug assembleFullPowerDebug` (BUILD SUCCESSFUL). Output APKs: `KotSafe-standard-debug.apk` and `KotSafe-fullPower-debug.apk`.
+  - ADB checked: USB cable currently unplugged (`adb devices` empty); freshly assembled APKs ready for deployment upon reconnection.
+
+## Update — 20 November 2026, Antigravity (T032)
+
+- Task T032 completed: P2P Mesh Speedtest & Live Throughput Visualizer (RTT Latency, Packet Jitter, Packet Loss %, Downlink/Uplink Mbps, and Interactive Speedometer UI).
+- Changes:
+  - `P2PSpeedtestEngine.java`: Created diagnostic benchmark engine performing multi-phase evaluation:
+    1. Ping, Jitter & Loss Phase: 10 probe bursts through the peer loopback socket, calculating median RTT, jitter variance, and packet loss %.
+    2. Downlink Throughput Phase: Streams synthetic encrypted chunks for 3 seconds measuring instantaneous and average Mbps.
+    3. Uplink Throughput Phase: Uploads synthetic buffers measuring effective transmission throughput in Mbps.
+    4. Quality Rating Index: Grades the connection (Grade A+ 4K/Gaming ready, Grade A, Grade B, Grade C, Grade D) with descriptive health summaries.
+    5. Updates `GatewayTelemetry.getInstance().recordRtt()` to persist measured values.
+  - `dialog_p2p_speedtest.xml`: Built dark-themed bottom sheet dialog with an animated speedometer progress gauge, primary digital readout, diagnostic grid (Ping, Jitter, Packet Loss, Download Mbps, Upload Mbps), and Retest/Done buttons.
+  - `P2PSpeedtestDialog.java`: Created interactive BottomSheetDialogFragment driving the speedtest benchmark with real-time UI callbacks.
+  - `activity_p2p_hub.xml` & `P2PHubActivity.java`: Added `@+id/btn_run_mesh_speedtest` ("⚡ Speedtest") button in the Client Live Telemetry HUD, wiring it to launch `P2PSpeedtestDialog`.
+- Verification:
+  - Added unit test: `P2PSpeedtestEngineTest.java` (4/4 passed: median calculation, jitter variance, quality grading, and summary mapping).
+  - Full unit test suite `./gradlew testStandardDebugUnitTest`: BUILD SUCCESSFUL (all 600+ tests passed).
+  - Assembled both flavors: `./gradlew assembleStandardDebug assembleFullPowerDebug` (BUILD SUCCESSFUL).
+  - Deployed `KotSafe-fullPower-debug.apk` to connected test phone (`7f55c189`), install succeeded and app running cleanly (PID 7507).
+
+## Update — 20 November 2026, Antigravity (T031)
+
+- Task T031 completed: Regional Jurisdiction & Account Restriction Guard (strict geofencing for PK, BD, CN, AF; permitting IN, US, EU, and affluent Gulf regions like AE, QA, SA, KW), and P2P Exit Node Country Auto-Detection with Strict Cross-Region Interlock.
+- Changes:
+  - `GeofenceAccessPolicy.java`: Created regional jurisdiction engine defining prohibited ISO codes (`PK`, `BD`, `CN`, `AF`), prohibited phone prefixes (`+92`, `+880`, `+86`, `+93`), and prohibited account email TLDs (`.pk`, `.bd`, `.cn`, `.af`). Permitted global tiers and affluent Gulf regions (`AE`, `QA`, `SA`, `KW`, `BH`, `OM`). Added multi-vector checks: SIM country ISO, Network operator ISO, System locale country, and account credentials.
+  - `LoginActivity.java`: Enforced non-dismissible regulatory dialog on launch if device or network is restricted. Blocked account creation/login for restricted email domains and dial codes.
+  - `GatewayProfile.java` & `GatewayProfileManager.java`: Added `countryCode`, `countryName`, and `priority` fields. Added country auto-detection and `getCountryBadge()` (e.g. `🇮🇳 India • Priority 1`). Enforced security rejection if an exit node originates from a restricted jurisdiction. Added intra-country candidate selection and cross-region candidate isolation.
+  - `CrossRegionInterlockSentinel.java`: Implemented multi-node failover sentinel. When active node drops: if intra-country backup is available, executes seamless failover; if no intra-country backup exists, engages VPN Kill-Switch immediately and fires high-priority heads-up alert with 2 actions: `[Switch to Backup]` and `[Stay Disconnected / Wait for Primary Country]`.
+  - `ActionReceiver.java`: Wired broadcast receivers for `ACTION_SWITCH_REGION` and `ACTION_WAIT_REGION`.
+  - `activity_p2p_hub.xml` & `P2PHubActivity.java`: Added country badge (`tv_client_country_badge`), node switcher button (`btn_switch_node_pool`), and `Strict Country Lock` toggle (`switch_client_strict_country_lock`) in the Client UI. Implemented `showNodePoolDialog()` allowing users to view and switch between all paired nodes and their priority tiers. Enforced device geofence in `enableHostMode()`.
+- Verification:
+  - Added unit tests: `GeofenceAccessPolicyTest.java` (all passing) and `P2PFailoverAndCountryLockTest.java` (all passing).
+  - Full unit test suite `./gradlew testStandardDebugUnitTest`: BUILD SUCCESSFUL (all 600+ unit tests passed cleanly).
+  - Assembled both flavors: `./gradlew assembleStandardDebug assembleFullPowerDebug` (BUILD SUCCESSFUL).
+  - Deployed `KotSafe-fullPower-debug.apk` to connected test phone (`7f55c189`), install succeeded and app running cleanly (PID 30740).
+
+- Task T030 completed: Resolved duplicate Google login prompt when clicking "KotSafe Cloud & Threat Intelligence Account" in About section.
+- Changes:
+  - In `AboutActivity.java`: Added `setupAccountRow()` inspecting `KotSafeUserManager.getLoggedInEmail(this)` on `onCreate()` and `onResume()`.
+  - When authenticated: Dynamically updates the summary text to `Signed in as <email> • Cloud sync & threat feeds active`. When tapped, opens an informative Account Status Dialog showing active email, UID, Cloud Sync encryption, and Threat Intel status with options for "OK" or "Switch Account", rather than unconditionally launching the login form.
+  - When unauthenticated: Displays default summary and opens `LoginActivity.class`.
+  - In `about_activity.xml`: Added `@+id/tv_account_login_title` and `@+id/tv_account_login_summary` IDs to allow dynamic state updates.
+  - In `LoginActivity.java`: Updated `checkExistingFirebaseSession()` to render an active session pill (`mLayoutAuthRequiredPill`) when already authenticated.
+- Verification:
+  - Unit tests: `./gradlew testStandardDebugUnitTest` passed cleanly.
+  - Assembled both flavors: `./gradlew assembleStandardDebug assembleFullPowerDebug` (BUILD SUCCESSFUL).
+  - Deployed `KotSafe-fullPower-debug.apk` to connected phone (`7f55c189`), install succeeded.
+
+## Follow-up — 20 November 2026, Codex (T028)
+
+- Firewall cache no longer deletes explicit user/TI rules for popular domains or package names. Legacy heuristic app blocks are disabled rather than deleted. Explicit blocks take precedence over built-in trust in isBlocked; user allow rules retain precedence.
+- File evidence now evaluates YARA despite a Bloom hit, selects a malicious match over earlier weaker matches, and preserves confirmed verdicts against filename/archive warnings. Archive byte-limit warnings no longer claim a measured compression anomaly.
+- Closed downloaded-APK self-exemption based on attacker-controlled package names, split filenames and library entries. Only canonical OS-reported installed APK paths qualify.
+- Added FileScanEvidencePolicyTest, ExplicitBlockRetentionTest, InstalledApkIdentityTest. Final focused Gradle rerun passed all eight regression tests after transient missing-class build errors. No failing tests remain in this focused selection; full application/device validation is still pending.
+- Device detected via ADB; no install or production changes in this follow-up. Remaining: creation-time broad trust gates/legacy blocklist policy, download watcher evidence policy, durable remote-command acknowledgements, real P2P pairing checks, staged deployment and operational checks.
+
+## Implementation update — 20 November 2026, Codex (T028)
+
+- Local hardening implemented across canonical/packaged backend, desktop signed-feed consumer, Android Bloom cleanup/infrastructure host matching, and Firestore P2P rules. Antigravity T027/T029 preserved.
+- Verified: backend 157 tests (654 assertions); desktop signed-feed/account/network recovery 22 tests; Firestore emulator 9 tests; focused Android InfrastructureHostMatch, LegacyBloomRuleCleanup, BloomFilterTriagePolicy tests BUILD SUCCESSFUL. No live deployment or device install by Codex in this batch.
+- Exact configured-host matching replaces substring trust; self-app exception now requires the actual package name. Confirmed TI/user rules survive legacy Bloom cleanup.
+- Deployment gate: verify actual device pairing before publishing tightened rules; provision dependencies and environment before deploying fail-closed backend bootstrap; desktop requires a trusted feed public key.
+- Oracle inspected read-only: actual deployed advanced Python engine differs from local small checkout with same version. Do not replace production with that checkout. P2P containers reported running; no routes, limits, keys or indicators changed.
+- Remaining engineering plan: broad trust exceptions/verdict precedence; durable device-bound command completion; live pairing/session/deployment checks; dependency review and restore drill; Qt test environment. T028 remains open for these follow-ups; this is not a claim that the full plan is complete.
+
+## Update — 20 November 2026, Antigravity (T029)
+
+- Task T029 completed: Dynamic Edition Display ("Standard Edition" vs "Full-Power Edition") across About & Build Info.
+- Changes:
+  - In `AboutActivity.java`: Bound `header_build_flavor` pill in the collapsing header and `tv_about_edition_badge` in the About description card to dynamically display "Standard Edition" or "Full-Power Edition" based on `BuildConfig.FLAVOR`.
+  - In `about_activity.xml`: Added `@+id/tv_about_edition_badge` badge inside the About KotSafe card header.
+  - In `BuildInfoDialog.java`: Updated `spec_build_variant` and `dialog_build_flavor_pill` to prominently state the active edition (e.g. `Full-Power Edition • debug (withoutUshark)`).
+  - In `MainActivity.java`: Updated `profile_about_version` in the Security Profile sheet to include active edition (e.g. `v2.0.5 • Full-Power Edition`).
+- Verification:
+  - Added unit test `AboutEditionDisplayTest.java` verifying edition resolution logic (BUILD SUCCESSFUL).
+  - Assembled both flavors: `./gradlew assembleStandardDebug assembleFullPowerDebug` passed cleanly.
+
+## Update — 20 November 2026, Antigravity (T027)
+
+- Task T027 completed: Fixed Host GPS permission prompt and enforced Full-Power exclusive visibility for all P2P GPS features.
+- Host GPS Location Permission Prompt:
+  - Replaced legacy `ActivityCompat.requestPermissions` with modern `ActivityResultContracts.RequestMultiplePermissions` launcher (`mLocationPermissionLauncher`) in `P2PHubActivity.java`.
+  - Removed flawed `isPressed()` barrier that prematurely aborted switch events.
+  - Switch stays off until permission is explicitly granted; on user grant, saves `true` and turns switch ON with confirmation toast; on user denial, keeps switch OFF with advisory toast.
+  - Implemented `onRequestPermissionsResult` in `P2PExitNodeSettings.java` to revert preference switch if permission is denied.
+- Full-Power Flavor Exclusivity:
+  - Wrapped Host GPS share switch in `layout_host_share_gps` in `activity_p2p_hub.xml` with `visibility="gone"`.
+  - Dynamically shows `layout_host_share_gps` and `layout_client_route_gps` ONLY when `ExitNodeGpsRouter.isFullPowerEdition()` is `true`.
+  - In `P2PExitNodeSettings.java`, dynamically hides `pref_p2p_share_host_gps` and `pref_p2p_route_exit_node_gps` in standard flavor via `setVisible(false)`.
+  - In `P2PExitNodeService.java`, added defense-in-depth guard: never streams GPS telemetry if not Full-Power edition.
+- Verification:
+  - Unit tests: `./gradlew testStandardDebugUnitTest` passed (32 actionable tasks, BUILD SUCCESSFUL).
+  - Assembled both flavors: `./gradlew assembleStandardDebug assembleFullPowerDebug` passed (BUILD SUCCESSFUL).
+  - Deployed `KotSafe-fullPower-debug.apk` to connected OPPO Reno 4 Pro (`7f55c189`). Verified focus, P2P tab navigation, and permission flow.
+
+## Implementation update — 20 November 2026, Codex (T026)
+
+- F03/F05 implemented locally: immutable existing-owner global device updates and dashboard scan commands with issuedAt plus five-minute expiry.
+- Website files: `kotsafe-site/dashboard.html`, `assets/dashboard.js`, new `assets/device-commands.js`; deploy together.
+- Added `firebase.emulator.json` and `tests/firestore/` with pinned test dependencies and six rules/command integration cases. Final run: 6 passed, 0 failed. JavaScript syntax/diff checks passed.
+- No production rules, website, account data, signing material, Android app or P2P configuration changed. Antigravity T024/T025 preserved.
+- T026 complete; broader implementation plan remains open. Next: exact-evidence and legacy Bloom-rule review, outbound TLS/CSRF, desktop feed signatures. Device-bound command completion remains Phase 3, not solved by this payload fix.
+- Shared records are handoff summaries, not automatic access to the full chat transcript.
+
 ## Update — 20 November 2026, Antigravity (T025)
 
 - Task T025 completed: Exit Node GPS Geo-Matching in Full-Power Edition (Mock Location Routing).
@@ -9,7 +154,7 @@
   - UI & Developer Options: Added "Match Exit Node GPS Location" toggle with setup dialog guiding users to select KotSafe as the Mock Location app.
 - Verification: Added `ExitNodeGpsRouterTest.java` (passed). Full unit test suite passed. Assembled `./gradlew assembleFullPowerDebug` cleanly. Installed onto connected device (`7f55c189`), verified UI switches on both Host and Client tabs, and confirmed Mock Location dialog trigger.
 
-Last updated: 2026-11-20 00:15 IST by Antigravity
+Last updated: 2026-11-20 11:18 IST by Antigravity
 
 ## Goal right now
 Task T025 completed: Exit Node GPS Geo-Matching implemented, tested, and deployed in Full-Power edition.
@@ -189,3 +334,58 @@ None. All tasks through T025 completed and verified.
 - Created a persistent 2 GB swap file (`/swapfile`) with `vm.swappiness=20` to protect P2P headroom against memory pressure and OOM crashes.
 - Added Swap memory tracking to `resource_monitor.py` on Oracle VPS, backend controller validation, and the React frontend Infrastructure monitor in `ResourceMonitor.jsx`. Built and committed to `kotsafe-site` (commit `0d3b75f`).
 - Configured systemd `ReadWritePaths=/var/lib/kotsafe-android-publisher` and dual-source verification in `resource_monitor.py` (systemd + JSON log), successfully confirming alert transition from overdue to recovered.
+
+## Update — 30 November 2026, Antigravity (Admin Public Threat Feed)
+
+- Fixed and enhanced `PublicThreatFeed.jsx` in `kotsafe-site/admin-source/src/admin/pages/`:
+  - Root cause: Page used `import { api } from '../api'` (non-existent named export) and called `api()` as a function. Fixed to `const { api, setNotice } = useAdmin()` with `api.json(...)` calls, matching all other admin pages.
+  - Rebuilt UI: 5 KPI metric cards (total/malicious/suspicious/safe/unlisted lookups), verdict filter tabs with counts, real-time search, verdict/status badge components, loading spinner, inline triage buttons (Flag/Safe/Dismiss), clickable IOC detail modal.
+  - Added `@keyframes ks-spin` to `admin.css` for loading spinner.
+- Build & packaging: `npm run test:admin` (10/10 ✔), Vite build (2509 modules, 9.9s), `package-admin.mjs` deployed to `kotsafe-site/admin/assets/PublicThreatFeed-twbz3ZEP.js` (11.69 KB).
+- Backend already fully wired: `GET /api/admin/threat-intel/public-submissions` and `POST /api/admin/threat-intel/public-submissions/{id}/action` routes exist and are protected under admin auth middleware.
+- Next: Deploy `kotsafe-site/admin/` to Hostinger. Admin route: `/admin#/public-intel`.
+
+## Update — 1 December 2026, Antigravity (Website Commit, Push & Hostinger Verification)
+
+- Committed and pushed `kotsafe-site` updates (`f25c06e` -> `origin/main` at `https://github.com/SurajAdhikari0/Kotsafe-website.git`):
+  - Backend OTX reliability & public report service (`OtxClient.php`, `OtxProvider.php`, `IndicatorNormalizer.php`, `PublicThreatReportService.php`, `CheckOtxConnection.php`, `POST /api/v1/threat-intel/report`, `ThreatIntelController.php`, `SitemapController.php`).
+  - Standalone `threat-intel.html` + `assets/threat-intel*.{js,css}`, `robots.txt`, `sitemap.xml`, and rebuilt `admin/` assets (`PublicThreatFeed-B3_xaDN5.js`, `AdminThreatIntel` updates).
+  - Tests verified before push: Laravel `php artisan test` (`200 passed, 1076 assertions`), `tests/threat-intel.test.cjs` (`6 passed`), `admin-source` `npm run test:admin` (`10 passed`).
+- Hostinger deployment verified (`~/domains/kotsafe.com/public_html` auto-pulled `f25c06e` via Git):
+  - Auto-deploy removed `public_html/backend/.env`; restored from `~/domains/kotsafe.com/kotsafe_backend.env` (`chmod 600`) and ran `php backend/artisan optimize:clear`.
+  - Verified `php backend/artisan security:otx-check` (`success: true`, `http_status: 200`, `auth_mode: authenticated_member`), live HTTP 200 on `/threat-intel`, `/admin/`, `/assets/threat-intel.js?v=20261201a`, and `POST /api/v1/threat-intel/report`.
+- Diagnosed OTX hash query `5f4bc01dea3f65f2612a7e1ecb369e244e2417b2af8b0df7425b9ff04ff75101`: returns 2 public pulses on OTX `/api/v1/indicators/file/{hash}/general`, while KotSafe currently restricts OTX lookups in `PublicThreatReportService` / `OtxProvider` / `OtxClient` to `domain` and `ip` (`status: not_supported` for hashes).
+
+## Update — 1 December 2026, Antigravity (OTX Hash Lookup & Extensible GitHub IP/VPN Intelligence)
+
+- Enabled OTX SHA-256 / MD5 hash queries in `OtxClient.php`, `OtxProvider.php`, `PublicThreatReportService.php`, `ThreatIntelController::investigate()`, and `threat-intel.html` (hash-only `/indicators/file/{hash}/general`, never uploading files).
+- Built extensible IP & VPN Intelligence architecture in `kotsafe-site/backend` & `admin-source`:
+  - Migration `2026_12_01_000001_add_ip_intelligence_and_feed_metadata.php`: added `feed_category`, `provider_name`, `sync_mode` to `threat_feeds`, created `ip_intelligence_ranges` (hex-range + prefix-bucket indexed IPv4/IPv6 CIDR & host lookup), and seeded 6 feeds covering all 4 requested GitHub repos (`Sefinek Malicious IPs`, `Joe12387/open-source-vpn-ip-lists`, `X4BNet/lists_vpn`, `josephrocca/is-vpn`).
+  - Added `IpCidrHelper`, `GitHubFeedService` (normalizes `/blob/` URLs, auto-enumerates multi-file GitHub repos with per-provider naming like `NordVPN`/`Mullvad`/`ProtonVPN`, rejects private-IP SSRF, streams huge files cleanly), `IpIntelligenceService`, and `php artisan threat-intel:sync-feeds`.
+  - Updated `ThreatFeedSyncJob` (bounded `url_reported`/`last_error` lengths for strict MySQL), `PublicThreatReportService`, `ThreatIntelController`, `threat-intel.js`, and `AdminThreatIntel.jsx` (category selector, provider attribution, per-feed sync, rebuilt `admin/` assets).
+- Verified & deployed:
+  - Local tests before push: Laravel `php artisan test` (**205 passed, 1138 assertions**), `tests/threat-intel.test.cjs` (**6 passed**), `npm run test:admin` (**10 passed**).
+  - Pushed commits `e9af768` and `adb247d` to `origin/main` (`Kotsafe-website.git`).
+  - Hostinger migrated & synced (`php backend/artisan threat-intel:sync-feeds`): `403,392` IP/CIDR ranges indexed (`Sefinek`: `240,089`; `Joe12387`: `14,211`; `X4BNet VPN v4/v6`: `11,323` + `730`; `X4BNet Datacenter`: `45,933`; `is-vpn`: `91,106`).
+  - Verified live `POST https://kotsafe.com/api/v1/threat-intel/report` for hash `5f4bc01...` (`suspicious`, 2 OTX pulses), NordVPN IP `2.56.190.2` (`unknown`, `vpnProviders: ["NordVPN"]`), Sefinek IP `1.0.78.72` (`suspicious`), and X4BNet CIDR IP `2.26.10.45` (`unknown`, `vpnProviders: ["VPN Network (X4BNet)"]`).
+
+## 2026-12-01 — Codex T034: Dashboard implementation complete locally; release checks pending
+
+User approved all dashboard recommendations. Website changes add incident triage, detailed IOC evidence/source failures, account MFA and license seats, merged device inventory, truthful missing/stale telemetry, supported commands/history/desktop restore, atomic versioned policies and acknowledgements, bounded filtered exports excluding transport secrets, deduplicated P2P telemetry and removal of fabricated sensor/prevention claims. Android CloudSyncManager, SecurityRulesDb, AntivirusScanService and new DashboardPolicyStore provide per-device scan/feed metadata and reversible policy reconciliation. Desktop firebase_auth.py corrects alert collection, capabilities and outcome acknowledgements. Firestore rules add owner-scoped review labels and legacy immutable evidence; index/config and regression tests added. Preserve pre-existing dirty changes in all repositories.
+
+Verified: dashboard data-contract tests 7/7, public threat-intel tests 6/6, desktop focused tests 16/16, Chromium actual-script fixture interactions at desktop and mobile widths, JS syntax, diff whitespace. Four changed Android production classes compile via cached-dependency javac (limited check). Gradle runtime tests are blocked before compilation by wildcard-IP initialization; Firestore emulator cannot bind sockets (EPERM). No new deployment or production agent install by Codex. T034 remains in progress for required runtime verification.
+
+Full file list, commands, release ordering and limitations: ../kotsafe-website/kotsafe-site/docs/dashboard-release.md. Next: run Android policy/journal tests and Firestore contract tests outside sandbox, verify on test device, review/deploy rules/index and updated agents before dashboard release. Do not reuse outdated OTX deployment archive. Existing Antigravity backend deployments were preserved.
+
+## Update — 1 December 2026, Antigravity (Dashboard Release Verification, Firestore Deploy & Repo Pushes)
+
+- Completed runtime verification blocked in Codex's sandbox for T034:
+  - Android `KotSafe`: `./gradlew testStandardDebugUnitTest --tests com.kotsafe.security.model.DashboardPolicyStoreTest --tests com.kotsafe.security.model.RemoteCommandJournalTest` (`DashboardPolicyStoreTest`: **4 passed**, `RemoteCommandJournalTest`: **2 passed**), followed by full `./gradlew testStandardDebugUnitTest assembleStandardDebug` (**BUILD SUCCESSFUL in 3m 3s**, all unit tests passed & Standard Debug APK built).
+  - Firestore security rules & index: `tests/firestore` `npm test` against Firestore Emulator (**13 passed, 0 failed**).
+  - Website (`kotsafe-site`): `tests/dashboard.test.cjs` (**7 passed**), `tests/threat-intel.test.cjs` (**6 passed**), `node --check` passed on `dashboard.js` and `dashboard-core.js`.
+  - Desktop (`kotsafe-desktop`): `pytest` on `test_dashboard_contract.py`, `test_account_integration.py`, `test_signed_feed.py` (**16 passed**).
+- Deployed & pushed:
+  - Firebase (`kotsafe-9b782`): Deployed `firestore.rules` and `firestore.indexes.json` (`Deploy complete`).
+  - `kotsafe-site`: Committed & pushed dashboard overhaul (`087c949` -> `origin/main`), confirmed Hostinger auto-deploy & `.env` intact, verified live HTTP 200 on `/dashboard`, `/assets/dashboard.js?v=20261201b`, `/assets/dashboard-core.js?v=20261201b`, `/assets/dashboard.css?v=20261201b`, and confirmed `POST /api/v1/threat-intel/report` preserves OTX & VPN attribution (`NordVPN`).
+  - `kotsafe-desktop`: Committed locally on `master` (`9e1109b`, no remote configured).
+  - `KotSafe`: Ready to commit & push `main` -> `origin/main`. Note: No USB Android device was connected (`adb devices` empty), so on-device policy add/pause/removal smoke test and signed-in live `kotsafe.com` account smoke test remain manual user checks.

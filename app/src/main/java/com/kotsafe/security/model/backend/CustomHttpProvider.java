@@ -1620,6 +1620,24 @@ public class CustomHttpProvider implements BackendProvider {
         if (srv != null) try { srv.close(); } catch (Exception ignored) {}
 
         if (oldToken != null) {
+            try {
+                long totalBytes = com.kotsafe.security.p2p.GatewayTelemetry.getInstance().getTotalBytes();
+                android.content.Context ctx = com.kotsafe.security.KotSafe.getInstance();
+                if (ctx != null && totalBytes > 0) {
+                    String hostUid = "";
+                    com.kotsafe.security.p2p.GatewayProfile profile = com.kotsafe.security.p2p.GatewayProfileManager.getActiveProfile(ctx);
+                    if (profile != null && profile.pairingBundle != null && !profile.pairingBundle.isEmpty()) {
+                        try {
+                            org.json.JSONObject json = new org.json.JSONObject(profile.pairingBundle);
+                            hostUid = json.optString("uid", "");
+                        } catch (Exception ignored) {}
+                    }
+                    String sessionId = "sess_" + Math.abs(oldToken.hashCode()) + "_" + System.currentTimeMillis();
+                    com.kotsafe.security.model.CloudSyncManager.getInstance(ctx).recordP2PSession(
+                            sessionId, hostUid, oldToken, totalBytes, "CLOSED"
+                    );
+                }
+            } catch (Exception ignored) {}
             Link l = sLinks.remove(oldToken);
             if (l != null) {
                 try { l.close(); } catch (Exception ignored) {}

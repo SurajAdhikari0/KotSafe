@@ -167,14 +167,14 @@ public class DownloadFolderWatcher {
 
             SecurityBlocklistManager secBl = SecurityBlocklistManager.getInstance(mContext);
             boolean isMalicious = false;
-            boolean isBloomCandidate = false;
+            boolean isSuspicious = false;
             String reason = null;
 
             if (secBl != null && (secBl.isFastBlocked(sha256) || secBl.isHashBlocked(sha256))) {
                 isMalicious = true;
                 reason = "Known Malicious Signature (Threat Feed)";
             } else if (OfflineMalwareBloomFilter.getInstance(mContext).mightContain(sha256)) {
-                isBloomCandidate = true;
+                isSuspicious = true;
                 reason = "Suspicious Hash Candidate (Offline Bloom Pre-Filter)";
             }
 
@@ -184,8 +184,12 @@ public class DownloadFolderWatcher {
                     YaraRuleEngine yara = YaraRuleEngine.getInstance(mContext);
                     java.util.List<YaraRuleEngine.YaraMatch> matches = yara.scanFile(file);
                     if (matches != null && !matches.isEmpty()) {
-                        isMalicious = true;
-                        reason = "Matched YARA Rule: " + matches.get(0).ruleName;
+                        FileHashEntry evidence = new FileHashEntry();
+                        evidence.threatStatus = FileHashEntry.THREAT_CLEAN;
+                        FileScanEvidencePolicy.apply(evidence, false, matches);
+                        isMalicious = FileHashEntry.THREAT_MALICIOUS.equals(evidence.threatStatus);
+                        isSuspicious = !isMalicious;
+                        reason = evidence.threatDetails;
                     }
                 } catch (Exception ignored) {}
             }
@@ -196,10 +200,10 @@ public class DownloadFolderWatcher {
                     AndroidPackerDetector.PackerResult packerRes = AndroidPackerDetector.detect(file);
                     if (packerRes != null) {
                         if (packerRes.hasHiddenPayload) {
-                            isMalicious = true;
-                            reason = "Cloaked Payload: " + packerRes.hiddenPayloadDetails;
+                            isSuspicious = true;
+                            reason = "Possible concealed payload: " + packerRes.hiddenPayloadDetails;
                         } else if (packerRes.isPacked && packerRes.riskScore >= 75) {
-                            isMalicious = true;
+                            isSuspicious = true;
                             reason = "Suspicious Packer: " + packerRes.packerName;
                         }
                     }
@@ -214,8 +218,8 @@ public class DownloadFolderWatcher {
                     com.kotsafe.security.ai.ml.MlMalwareClassifier.ClassificationResult mlRes =
                             com.kotsafe.security.ai.ml.MlMalwareClassifier.getInstance().classifyApkFile(mContext, file);
                     if (mlRes != null && mlRes.isMalicious) {
-                        isMalicious = true;
-                        reason = "On-Device ML Detection: " + mlRes.threatCategory + " (" + mlRes.threatScore + "/100 heuristic risk)";
+                        isSuspicious = true;
+                        reason = "On-Device ML warning: " + mlRes.threatCategory + " (" + mlRes.threatScore + "/100 heuristic risk)";
                     }
                 } catch (Exception e) {
                     Log.d(TAG, "On-device ML classification skipped: " + e.getMessage());
@@ -249,21 +253,21 @@ public class DownloadFolderWatcher {
                         95,
                         "KotSafe Sideload Guard"
                 );
-            } else if (isBloomCandidate) {
+            } else if (isSuspicious) {
                 Log.i(TAG, "SUSPICIOUS DOWNLOAD CANDIDATE: " + file.getName() + " -> " + reason);
 
                 AlertStore.getInstance(mContext).add(
                         AlertRecord.Severity.MEDIUM,
                         AlertRecord.AlertType.SMARTSCREEN,
                         "Suspicious Download: " + file.getName(),
-                        "Downloaded file matches threat intelligence pre-filter heuristic (" + reason + "). Antivirus scan recommended before opening.",
+                        "Downloaded file needs review (" + reason + "). Antivirus scan recommended before opening.",
                         file.getName()
                 );
 
                 SecurityNotificationHub.getInstance(mContext).postThreatAlert(
                         "Suspicious Download: " + file.getName(),
                         file.getAbsolutePath(),
-                        "Pre-Filter Triage Candidate",
+                        "Download needs review",
                         "SUSPICIOUS",
                         "FILE",
                         file.getAbsolutePath()

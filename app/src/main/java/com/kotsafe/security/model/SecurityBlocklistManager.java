@@ -86,34 +86,16 @@ public class SecurityBlocklistManager {
             List<SecurityRulesDb.SecurityRule> all = mRulesDb.getAllRules();
             for (SecurityRulesDb.SecurityRule r : all) {
                 if (r != null && r.value != null && r.enabled) {
-                    // 1. Purge ANY rule that was added via heuristic behavioral quarantine
-                    if (r.reason != null && r.reason.contains("Behavioral quarantine")) {
-                        Log.w(TAG, "Purging false-positive behavioral quarantine rule: " + r.value + " (" + r.reason + ")");
-                        mRulesDb.deleteRule(r.id);
+                    // Disable only legacy heuristic app blocks; retain history and all
+                    // explicit user/confirmed-intelligence rules, including popular hosts.
+                    if (SecurityRulesDb.SOURCE_HEURISTIC.equalsIgnoreCase(r.source)
+                            && SecurityRulesDb.TYPE_APP.equalsIgnoreCase(r.type)
+                            && SecurityRulesDb.ACTION_BLOCK.equalsIgnoreCase(r.action)) {
+                        mRulesDb.setEnabled(r.id, false);
                         continue;
                     }
-                    if (SecurityRulesDb.SOURCE_HEURISTIC.equalsIgnoreCase(r.source) && SecurityRulesDb.TYPE_APP.equalsIgnoreCase(r.type)) {
-                        Log.w(TAG, "Purging heuristic app rule: " + r.value);
-                        mRulesDb.deleteRule(r.id);
-                        continue;
-                    }
-                    if (SecurityRulesDb.TYPE_APP.equalsIgnoreCase(r.type)
-                            && (com.kotsafe.security.Utils.isEssentialOrBrowserApp(mContext, r.value)
-                                || com.kotsafe.security.Utils.isVerifiedGoogleTrustedService(mContext, r.value)
-                                || r.value.contains("amazon")
-                                || r.value.contains("whatsapp")
-                                || r.value.contains("flipkart"))) {
-                        Log.w(TAG, "Purging false-positive app block rule: " + r.value);
-                        mRulesDb.deleteRule(r.id);
-                        continue;
-                    }
+                    if (SecurityRulesDb.TYPE_URL.equalsIgnoreCase(r.type)) continue;
                     String clean = SecurityRulesDb.cleanHostOrValue(r.value).toLowerCase(Locale.US);
-                    if ((SecurityRulesDb.TYPE_DOMAIN.equalsIgnoreCase(r.type) || SecurityRulesDb.TYPE_URL.equalsIgnoreCase(r.type))
-                            && (isOfficialDomain(clean) || isTrustedAdOrAnalyticsDomain(clean) || isSystemWhitelisted(clean))) {
-                        Log.w(TAG, "Purging false-positive domain/url block rule: " + clean);
-                        mRulesDb.deleteRule(r.id);
-                        continue;
-                    }
                     if (SecurityRulesDb.ACTION_BLOCK.equalsIgnoreCase(r.action)) {
                         mFastBlocked.add(clean);
                     } else if (SecurityRulesDb.ACTION_ALLOW.equalsIgnoreCase(r.action)) {
@@ -121,18 +103,6 @@ public class SecurityBlocklistManager {
                     }
                 }
             }
-            try {
-                com.kotsafe.security.model.Blocklist bl = com.kotsafe.security.KotSafe.getInstance().getBlocklist();
-                if (bl != null) {
-                    for (String app : bl.toListDescriptor().apps) {
-                        if (com.kotsafe.security.Utils.isEssentialOrBrowserApp(mContext, app)
-                            || com.kotsafe.security.Utils.isVerifiedGoogleTrustedService(mContext, app)) {
-                            Log.w(TAG, "Purging false-positive from legacy blocklist: " + app);
-                            bl.removeApp(app);
-                        }
-                    }
-                }
-            } catch (Exception ignored) {}
         } catch (Exception ignored) {}
         finally {
             mInReloadCache.set(Boolean.FALSE);
@@ -803,12 +773,28 @@ public class SecurityBlocklistManager {
     /**
      * System apps, their hashes, and associated IPs are automatically whitelisted by default.
      */
+    static boolean matchesInfrastructureHost(String value, String expectedHost) {
+        if (value == null || expectedHost == null || expectedHost.isEmpty()) return false;
+        try {
+            String candidate = value.trim();
+            if (candidate.contains("://")) {
+                java.net.URI uri = new java.net.URI(candidate);
+                if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                        || uri.getRawUserInfo() != null) return false;
+                candidate = uri.getHost();
+            }
+            return candidate != null && candidate.equalsIgnoreCase(expectedHost);
+        } catch (java.net.URISyntaxException invalid) {
+            return false;
+        }
+    }
+
     public boolean isSystemWhitelisted(String value) {
         if (value == null || value.isEmpty()) return false;
         String val = value.trim();
 
         // 0. KotSafe self-application & security sentinel
-        if (val.startsWith("com.kotsafe.security") || val.startsWith("com.kotsafe.security") || val.equals(mContext.getPackageName())) {
+        if (val.equals(mContext.getPackageName())) {
             return true;
         }
 
@@ -820,7 +806,7 @@ public class SecurityBlocklistManager {
             String controlUrl = com.kotsafe.security.model.backend.BackendProviderFactory.getEffectiveControlUrl(mContext);
             if (controlUrl != null && !controlUrl.isEmpty()) {
                 String host = android.net.Uri.parse(controlUrl).getHost();
-                if (host != null && !host.isEmpty() && (val.equals(host) || val.contains(host))) {
+                if (host != null && !host.isEmpty() && matchesInfrastructureHost(val, host)) {
                     return true;
                 }
             }
@@ -897,12 +883,10 @@ public class SecurityBlocklistManager {
         // Check whitelist first (whitelist always wins)
         if (mRulesDb.isWhitelisted(value)) return false;
 
-        // Essential non-malicious infrastructure & local networks are never blocked
-        if (isSystemWhitelisted(value)) return false;
-
-        // Check explicit user block rule directly
+        // An explicit block takes precedence over broad built-in trust defaults.
         SecurityRulesDb.SecurityRule explicit = mRulesDb.findBlockRule(value);
         if (explicit != null && explicit.enabled) return true;
+        if (isSystemWhitelisted(value)) return false;
 
         return findBlockRule(value) != null;
     }
@@ -1043,19 +1027,14 @@ public class SecurityBlocklistManager {
         if (clean.isEmpty()) clean = ip;
 
         // Never block trusted, infrastructure, local, or official IPs
-        if (isSystemWhitelisted(clean) || isLocalOrConnectedDeviceIp(clean) || isOfficialDomain(clean)) {
+        if (!isExplicitEvidenceSource(source) && (isSystemWhitelisted(clean) || isLocalOrConnectedDeviceIp(clean) || isOfficialDomain(clean))) {
             Log.w(TAG, "Prevented block of legitimate non-malicious IP: " + clean);
             return -1;
         }
 
         // For automated/heuristic callers, only allow blocking if verified malicious C2 or high-risk threat
         if (SecurityRulesDb.SOURCE_HEURISTIC.equalsIgnoreCase(source)) {
-            boolean isKnownMalicious = isKnownMalwareC2(clean)
-                    || (reason != null && (reason.toLowerCase(Locale.US).contains("c2")
-                                       || reason.toLowerCase(Locale.US).contains("trojan")
-                                       || reason.toLowerCase(Locale.US).contains("ransomware")
-                                       || reason.toLowerCase(Locale.US).contains("exploit")
-                                       || reason.toLowerCase(Locale.US).contains("malware")));
+            boolean isKnownMalicious = isKnownMalwareC2(clean);
             if (!isKnownMalicious) {
                 Log.w(TAG, "Prevented automated heuristic block on non-malicious IP: " + clean + " (reason: " + reason + ")");
                 return -1;
@@ -1085,10 +1064,15 @@ public class SecurityBlocklistManager {
         return id;
     }
 
+    static boolean isExplicitEvidenceSource(String source) {
+        return SecurityRulesDb.SOURCE_USER.equalsIgnoreCase(source)
+                || SecurityRulesDb.SOURCE_TI.equalsIgnoreCase(source);
+    }
+
     public long blockDomain(String domain, String reason, String source) {
         String clean = SecurityRulesDb.cleanHostOrValue(domain);
         if (clean.isEmpty()) clean = domain;
-        if (isOfficialDomain(clean) || isTrustedAdOrAnalyticsDomain(clean) || isSystemWhitelisted(clean)) {
+        if (!isExplicitEvidenceSource(source) && (isOfficialDomain(clean) || isTrustedAdOrAnalyticsDomain(clean) || isSystemWhitelisted(clean))) {
             Log.w(TAG, "Prevented block of trusted / non-malicious domain: " + clean);
             return -1;
         }
@@ -1117,25 +1101,13 @@ public class SecurityBlocklistManager {
 
     public long blockUrl(String url, String reason, String source) {
         String host = extractHost(url);
-        if (host != null && (isOfficialDomain(host) || isTrustedAdOrAnalyticsDomain(host) || isSystemWhitelisted(host))) {
+        if (!isExplicitEvidenceSource(source) && host != null && (isOfficialDomain(host) || isTrustedAdOrAnalyticsDomain(host) || isSystemWhitelisted(host))) {
             Log.w(TAG, "Prevented block of trusted / non-malicious URL: " + url);
             return -1;
         }
         Log.i(TAG, "Block URL: " + url + " [" + source + "] " + reason);
         long id = mRulesDb.blockUrl(url, reason, source);
-        if (host == null || host.isEmpty()) {
-            host = SecurityRulesDb.cleanHostOrValue(url);
-        }
-        if (host != null && !host.isEmpty()) {
-            mRulesDb.blockDomain(host, reason != null ? reason : "Blocked via URL rule", source);
-            try {
-                com.kotsafe.security.model.Blocklist pcapBl = com.kotsafe.security.KotSafe.getInstance().getBlocklist();
-                if (pcapBl != null && !pcapBl.matchesHost(host)) {
-                    pcapBl.addHost(host);
-                    pcapBl.save();
-                }
-            } catch (Exception ignored) {}
-        }
+        // URL evidence does not establish that every page on this host is malicious.
         syncWithCaptureService();
         return id;
     }

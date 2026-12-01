@@ -410,6 +410,7 @@ public final class GatewayTelemetry {
     public synchronized long getUptimeMs() { return uptimeMs; }
     public synchronized long getLastReportTimestamp() { return lastReportTimestamp; }
     public synchronized int getLatencyMs() { return latencyMs; }
+    public synchronized long getTotalBytes() { return totalBytesIn + totalBytesOut; }
 
     public synchronized String getBatterySummary() {
         if (batteryPercent < 0) return "Waiting for telemetry...";

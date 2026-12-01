@@ -28,6 +28,7 @@
 
 package com.kotsafe.security.p2p;
 
+import com.kotsafe.security.model.GeofenceAccessPolicy;
 import org.json.JSONObject;
 
 public class GatewayProfile {
@@ -37,6 +38,9 @@ public class GatewayProfile {
     public String token;
     public long lastUsed;
     public String exitIp = "";
+    public String countryCode = "";
+    public String countryName = "";
+    public int priority = 1;
 
     public GatewayProfile(String id, String name, String pairingBundle, String token, long lastUsed) {
         this.id = id;
@@ -55,6 +59,25 @@ public class GatewayProfile {
         this.exitIp = exitIp != null ? exitIp : "";
     }
 
+    public GatewayProfile(String id, String name, String pairingBundle, String token, long lastUsed, String exitIp, String countryCode, int priority) {
+        this.id = id;
+        this.name = name;
+        this.pairingBundle = pairingBundle;
+        this.token = token;
+        this.lastUsed = lastUsed;
+        this.exitIp = exitIp != null ? exitIp : "";
+        this.countryCode = countryCode != null ? countryCode.toUpperCase() : "";
+        this.countryName = GeofenceAccessPolicy.getCountryDisplayName(this.countryCode);
+        this.priority = priority > 0 ? priority : 1;
+    }
+
+    public String getCountryBadge() {
+        String code = !countryCode.isEmpty() ? countryCode : "IN";
+        String flag = GeofenceAccessPolicy.getCountryEmoji(code);
+        String nameStr = !countryName.isEmpty() ? countryName : GeofenceAccessPolicy.getCountryDisplayName(code);
+        return flag + " " + nameStr + " • Priority " + priority;
+    }
+
     public JSONObject toJson() {
         JSONObject obj = new JSONObject();
         try {
@@ -64,6 +87,9 @@ public class GatewayProfile {
             obj.put("token", token);
             obj.put("lastUsed", lastUsed);
             obj.put("exitIp", exitIp != null ? exitIp : "");
+            obj.put("countryCode", countryCode != null ? countryCode : "");
+            obj.put("countryName", countryName != null ? countryName : "");
+            obj.put("priority", priority);
         } catch (Exception ignored) {}
         return obj;
     }
@@ -78,6 +104,14 @@ public class GatewayProfile {
                 obj.optLong("lastUsed", 0)
         );
         p.exitIp = obj.optString("exitIp", "");
+        String rawCountryCode = obj.optString("countryCode", "");
+        p.countryCode = rawCountryCode != null ? rawCountryCode : "";
+        String rawCountryName = obj.optString("countryName", "");
+        p.countryName = rawCountryName != null ? rawCountryName : "";
+        if (p.countryName.isEmpty() && !p.countryCode.isEmpty()) {
+            p.countryName = GeofenceAccessPolicy.getCountryDisplayName(p.countryCode);
+        }
+        p.priority = obj.optInt("priority", 1);
         return p;
     }
 }

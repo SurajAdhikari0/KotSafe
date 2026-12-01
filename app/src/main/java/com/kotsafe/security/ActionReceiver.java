@@ -145,6 +145,20 @@ public class ActionReceiver extends BroadcastReceiver {
             return;
         }
 
+        if (com.kotsafe.security.p2p.CrossRegionInterlockSentinel.ACTION_SWITCH_REGION.equals(action)) {
+            String targetId = intent.getStringExtra(com.kotsafe.security.p2p.CrossRegionInterlockSentinel.EXTRA_TARGET_PROFILE_ID);
+            if (targetId != null) {
+                com.kotsafe.security.p2p.CrossRegionInterlockSentinel.executeCrossRegionSwitch(context, targetId);
+            }
+            return;
+        }
+
+        if (com.kotsafe.security.p2p.CrossRegionInterlockSentinel.ACTION_WAIT_REGION.equals(action)) {
+            com.kotsafe.security.p2p.CrossRegionInterlockSentinel.dismissNotification(context);
+            Log.i(TAG, "User opted to keep Kill-Switch engaged and wait for primary country exit node");
+            return;
+        }
+
         if (ACTION_DISMISS_THREATS.equals(action)) {
             com.kotsafe.security.model.SecurityNotificationHub.getInstance(context).clearThreatAlerts();
             return;

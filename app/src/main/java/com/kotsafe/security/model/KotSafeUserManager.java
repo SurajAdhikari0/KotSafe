@@ -373,7 +373,11 @@ public class KotSafeUserManager {
             }
             String stored = snapshot.getString("twoFactorSecret");
             if (stored == null || stored.isEmpty()) stored = snapshot.getString("securityPosture.twoFactorSecret");
-            String secret = stored != null && stored.startsWith(CRYPTO_PREFIX)
+            if (stored == null || stored.trim().isEmpty()) {
+                callback.onSuccess("SERVER_MANAGED_2FA");
+                return;
+            }
+            String secret = stored.startsWith(CRYPTO_PREFIX)
                     ? decryptSecretFromCloud(uid, stored) : stored;
             if (secret == null || secret.trim().isEmpty() || secret.startsWith(CRYPTO_PREFIX)) {
                 callback.onError("Two-factor credentials could not be verified.");
@@ -512,6 +516,58 @@ public class KotSafeUserManager {
         if (context == null) return;
         SharedPreferences prefs = context.getSharedPreferences(LoginActivity.PREF_AUTH, Context.MODE_PRIVATE);
         prefs.edit().putLong(KEY_2FA_LAST_USED_WINDOW, window).apply();
+    }
+
+    public static void verifyServerTwoFactorCode(Context context, String code, Callback<Boolean> callback) {
+        FirebaseUser user = null;
+        try {
+            if (context != null && !FirebaseApp.getApps(context).isEmpty()) {
+                user = FirebaseAuth.getInstance().getCurrentUser();
+            }
+        } catch (Exception ignored) {}
+        if (user == null) {
+            if (callback != null) callback.onError("Not signed in");
+            return;
+        }
+        user.getIdToken(false).addOnSuccessListener(result -> {
+            String token = result != null ? result.getToken() : null;
+            if (token == null || token.isEmpty()) {
+                if (callback != null) callback.onError("Unable to verify session token");
+                return;
+            }
+            new Thread(() -> {
+                java.net.HttpURLConnection conn = null;
+                try {
+                    java.net.URL url = new java.net.URL("https://kotsafe.com/api/v1/auth/2fa/verify");
+                    conn = (java.net.HttpURLConnection) url.openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(10000);
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty("Content-Type", "application/json");
+                    conn.setRequestProperty("Accept", "application/json");
+                    conn.setRequestProperty("Authorization", "Bearer " + token);
+                    org.json.JSONObject body = new org.json.JSONObject();
+                    body.put("code", code);
+                    byte[] bytes = body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    try (java.io.OutputStream os = conn.getOutputStream()) {
+                        os.write(bytes);
+                    }
+                    int status = conn.getResponseCode();
+                    if (status == 200) {
+                        if (callback != null) callback.onSuccess(true);
+                    } else {
+                        if (callback != null) callback.onSuccess(false);
+                    }
+                } catch (Exception e) {
+                    if (callback != null) callback.onError("Network error verifying 2FA");
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }).start();
+        }).addOnFailureListener(e -> {
+            if (callback != null) callback.onError("Session token error");
+        });
     }
 
     /**

@@ -1532,7 +1532,9 @@ public class MainActivity extends BaseActivity {
         TextView aboutVersion = dialogView.findViewById(R.id.profile_about_version);
         if (aboutVersion != null) {
             String rawVer = Utils.getAppVersion(this);
-            aboutVersion.setText(rawVer.startsWith("v") ? rawVer : ("v" + rawVer));
+            boolean isFullPower = "fullPower".equalsIgnoreCase(BuildConfig.FLAVOR);
+            String edition = isFullPower ? "Full-Power Edition" : "Standard Edition";
+            aboutVersion.setText((rawVer.startsWith("v") ? rawVer : ("v" + rawVer)) + " • " + edition);
         }
 
         // Close X button

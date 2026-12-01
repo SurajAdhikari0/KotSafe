@@ -122,9 +122,18 @@ public class SecurityRulesDb extends SQLiteOpenHelper {
 
     public void purgeLegacyTiRules(SQLiteDatabase db) {
         try {
-            int count = db.delete(TABLE_RULES, COL_SOURCE + "=?", new String[]{SOURCE_TI});
+            // Keep confirmed intelligence and user decisions. Only this exact legacy
+            // reason identifies blocks created solely from a probabilistic Bloom hit.
+            // Disable rather than delete, retaining evidence for review/recovery.
+            ContentValues values = new ContentValues();
+            values.put(COL_ENABLED, 0);
+            int count = db.update(TABLE_RULES, values,
+                    COL_SOURCE + "=? AND " + COL_TYPE + "=? AND " + COL_ACTION + "=? AND "
+                            + COL_REASON + "=? AND " + COL_ENABLED + "=1",
+                    new String[]{SOURCE_TI, TYPE_HASH, ACTION_BLOCK,
+                            "Threat Intelligence Hash Match (Offline Bloom Filter)"});
             if (count > 0) {
-                Log.i(TAG, "Purged " + count + " legacy auto-blocked TI rules");
+                Log.i(TAG, "Disabled " + count + " unconfirmed legacy Bloom rules; history retained");
             }
         } catch (Exception e) {
             Log.w(TAG, "purgeLegacyTiRules error: " + e.getMessage());
@@ -388,6 +397,53 @@ public class SecurityRulesDb extends SQLiteOpenHelper {
         }
     }
 
+    /** Reversible dashboard projection over the legacy one-rule-per-value store. */
+    public void replaceDashboardRules(java.util.List<SecurityRule> rules) {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.execSQL("CREATE TABLE IF NOT EXISTS dashboard_policy_backups (rule_type TEXT NOT NULL, rule_value TEXT NOT NULL, original_json TEXT NOT NULL, PRIMARY KEY(rule_type,rule_value))");
+            java.util.List<ContentValues> restore = new java.util.ArrayList<>();
+            try (Cursor saved = db.rawQuery("SELECT b.original_json FROM dashboard_policy_backups b JOIN " + TABLE_RULES +
+                    " r ON r." + COL_TYPE + "=b.rule_type AND r." + COL_VALUE + "=b.rule_value WHERE r." + COL_SOURCE + " LIKE ?",
+                    new String[]{"DashboardPolicy:%"})) {
+                while (saved.moveToNext()) restore.add(dashboardRuleValues(saved.getString(0)));
+            }
+            // A local user/feed change after a policy was applied supersedes its shadow.
+            db.delete(TABLE_RULES, COL_SOURCE + " LIKE ? OR " + COL_SOURCE + " IN (?,?)",
+                    new String[]{"DashboardPolicy:%", "Web Dashboard", "Mesh:Web Dashboard"});
+            for (ContentValues old : restore) db.insertWithOnConflict(TABLE_RULES, null, old, SQLiteDatabase.CONFLICT_REPLACE);
+            db.delete("dashboard_policy_backups", null, null);
+            for (SecurityRule rule : rules) {
+                if (!rule.source.startsWith("DashboardPolicy:")) throw new IllegalArgumentException("Invalid policy source");
+                try (Cursor original = db.query(TABLE_RULES, null, COL_TYPE + "=? AND " + COL_VALUE + "=?",
+                        new String[]{rule.type, rule.value}, null, null, null)) {
+                    if (original.moveToFirst()) {
+                        org.json.JSONObject json = new org.json.JSONObject();
+                        for (String column : new String[]{COL_TYPE,COL_VALUE,COL_ACTION,COL_SCOPE,COL_SOURCE,COL_REASON})
+                            json.put(column, original.isNull(original.getColumnIndexOrThrow(column)) ? org.json.JSONObject.NULL : original.getString(original.getColumnIndexOrThrow(column)));
+                        for (String column : new String[]{COL_PRIORITY,COL_ENABLED,COL_CREATED_AT}) json.put(column, original.getLong(original.getColumnIndexOrThrow(column)));
+                        ContentValues backup = new ContentValues(); backup.put("rule_type", rule.type); backup.put("rule_value", rule.value); backup.put("original_json", json.toString());
+                        db.insertOrThrow("dashboard_policy_backups", null, backup);
+                    }
+                }
+                if (addRule(rule.type,rule.value,rule.action,rule.scope,rule.source,rule.reason,rule.priority) < 0)
+                    throw new IllegalStateException("Policy could not be stored");
+            }
+            db.setTransactionSuccessful();
+        } catch (org.json.JSONException invalid) { throw new IllegalStateException("Policy shadow could not be stored", invalid); }
+        finally { db.endTransaction(); }
+    }
+
+    private ContentValues dashboardRuleValues(String input) throws org.json.JSONException {
+        org.json.JSONObject json = new org.json.JSONObject(input); ContentValues values = new ContentValues();
+        for (String column : new String[]{COL_TYPE,COL_VALUE,COL_ACTION,COL_SCOPE,COL_SOURCE,COL_REASON}) {
+            if (json.isNull(column)) values.putNull(column); else values.put(column,json.getString(column));
+        }
+        for (String column : new String[]{COL_PRIORITY,COL_ENABLED,COL_CREATED_AT}) values.put(column,json.getLong(column));
+        return values;
+    }
+
     public int deleteCloudValue(String value) {
         return getWritableDatabase().delete(TABLE_RULES, COL_VALUE+"=? AND "+COL_SOURCE+"=?", new String[]{value,"KotSafe Cloud"});
     }
@@ -463,20 +519,7 @@ public class SecurityRulesDb extends SQLiteOpenHelper {
             }
         }
 
-        // 3. Match URL block rules stored in DB (e.g. if DB has 'https://vegamoviess.foo/' or 'http://vegamoviess.foo', match against 'vegamoviess.foo')
-        String targetDomain = !host.isEmpty() ? host : val;
-        if (targetDomain.contains(".")) {
-            String sqlUrl = "SELECT * FROM " + TABLE_RULES +
-                    " WHERE (" + COL_VALUE + "=? OR " + COL_VALUE + "=? OR " + COL_VALUE + " LIKE ? OR " + COL_VALUE + " LIKE ?)" +
-                    " AND " + COL_ACTION + "=? AND " + COL_ENABLED + "=1 ORDER BY " + COL_PRIORITY + " DESC LIMIT 1";
-            try (Cursor c = getReadableDatabase().rawQuery(sqlUrl,
-                    new String[]{"http://" + targetDomain, "https://" + targetDomain,
-                            "http://" + targetDomain + "/%", "https://" + targetDomain + "/%", ACTION_BLOCK})) {
-                if (c.moveToFirst()) return cursorToRule(c);
-            } catch (Exception e) {
-                Log.e(TAG, "findBlockRule url variant: " + e.getMessage());
-            }
-        }
+        // URL rules are exact evidence; never expand them to their host.
 
         // 4. Domain hierarchy check (e.g. 'sub.evil.com' -> checks 'evil.com')
         if (!host.isEmpty() && host.contains(".")) {

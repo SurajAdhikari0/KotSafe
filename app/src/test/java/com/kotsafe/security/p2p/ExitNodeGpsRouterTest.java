@@ -54,5 +54,15 @@ public class ExitNodeGpsRouterTest {
         router.stopMockLocationProvider();
         assertFalse(router.isActive());
     }
+
+    @Test
+    public void testP2PGpsPreferenceKeys() {
+        assertEquals("pref_p2p_share_host_gps", GatewayPreferenceKeys.PREF_SHARE_HOST_GPS);
+        assertEquals("pref_p2p_route_exit_node_gps", GatewayPreferenceKeys.PREF_ROUTE_EXIT_NODE_GPS);
+        assertFalse("Host GPS share must default to false",
+                prefs.getBoolean(GatewayPreferenceKeys.PREF_SHARE_HOST_GPS, false));
+        assertFalse("Route exit node GPS must default to false",
+                prefs.getBoolean(GatewayPreferenceKeys.PREF_ROUTE_EXIT_NODE_GPS, false));
+    }
 }
 

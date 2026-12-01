@@ -74,6 +74,9 @@ public class AntivirusScanService extends Service {
         void onPhaseChanged(String phaseName, int progressPercent);
         void onFileProgress(String fileName, int current, int total);
         void onScanCompleted(AntivirusScanEngine.ScanResult result);
+        default void onScanCompleted(String requestId, AntivirusScanEngine.ScanResult result) {
+            onScanCompleted(result);
+        }
     }
 
     private static final CopyOnWriteArrayList<ScanServiceListener> sListeners = new CopyOnWriteArrayList<>();
@@ -146,7 +149,12 @@ public class AntivirusScanService extends Service {
     }
 
     public static void startScan(Context context, ScanModeConfig.ScanMode mode) {
+        startScan(context, mode, null);
+    }
+
+    public static void startScan(Context context, ScanModeConfig.ScanMode mode, String requestId) {
         Intent intent = new Intent(context, AntivirusScanService.class);
+        intent.putExtra("remote_request_id", requestId);
         intent.setAction(ACTION_START_SCAN);
         intent.putExtra(EXTRA_SCAN_MODE, mode != null ? mode.name() : ScanModeConfig.ScanMode.FULL.name());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -175,7 +183,7 @@ public class AntivirusScanService extends Service {
                         mode = ScanModeConfig.ScanMode.valueOf(modeStr);
                     } catch (Exception ignored) {}
                 }
-                startBackgroundScan(mode);
+                startBackgroundScan(mode, intent.getStringExtra("remote_request_id"));
             } else if (ACTION_SIMULATE_ATTACK.equals(intent.getAction()) || ACTION_SIMULATE_ATTACK_LEGACY.equals(intent.getAction())) {
                 startSimulationAndScan();
             }
@@ -351,9 +359,12 @@ public class AntivirusScanService extends Service {
         }
     }
 
-    private void startBackgroundScan(ScanModeConfig.ScanMode mode) {
+    private void startBackgroundScan(ScanModeConfig.ScanMode mode, String requestId) {
         if (sIsScanning) {
             Log.d(TAG, "Scan already in progress");
+            if (requestId != null) for (ScanServiceListener listener : sListeners) {
+                try { listener.onScanCompleted(requestId, null); } catch (Exception ignored) {}
+            }
             return;
         }
 
@@ -408,6 +419,8 @@ public class AntivirusScanService extends Service {
 
             sIsScanning = false;
             sLastResult = result;
+            com.kotsafe.security.model.CloudSyncManager.getInstance(getApplicationContext())
+                    .recordDashboardScanResult(result != null, result == null ? 0 : result.threatsDetected + result.suspiciousDetected);
 
             if (result != null && result.threatsDetected > 0 && result.evidenceList != null) {
                 try {
@@ -431,7 +444,7 @@ public class AntivirusScanService extends Service {
             // Save & Log Forensic Audit Report
             if (result != null) {
                 String auditReport = AntivirusScanEngine.generateAuditReport(getApplicationContext(), result);
-                android.util.Log.i("SecuritySimulation", "=== FORENSIC SCAN AUDIT REPORT ===\n" + auditReport);
+                Log.i(TAG, "Scan audit report saved to app storage");
                 try {
                     java.io.File reportFile = new java.io.File(getApplicationContext().getFilesDir(), "security_scan_audit_report.md");
                     try (java.io.FileWriter writer = new java.io.FileWriter(reportFile)) {
@@ -451,7 +464,7 @@ public class AntivirusScanService extends Service {
             postCompletionNotification(result, mode);
 
             for (ScanServiceListener l : sListeners) {
-                try { l.onScanCompleted(result); } catch (Exception ignored) {}
+                try { l.onScanCompleted(requestId, result); } catch (Exception ignored) {}
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {

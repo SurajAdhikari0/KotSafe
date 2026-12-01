@@ -84,14 +84,17 @@ public class BuildInfoDialog extends BottomSheetDialogFragment {
         String appVer = "v" + BuildConfig.VERSION_NAME + " (Code " + BuildConfig.VERSION_CODE + ")";
         specAppVersion.setText(appVer);
 
+        boolean isFullPower = "fullPower".equalsIgnoreCase(BuildConfig.FLAVOR);
+        String editionName = isFullPower ? "Full-Power Edition" : "Standard Edition";
+
         boolean ushark = KotSafe.getInstance().isUsharkAvailable();
         Utils.BuildType rawBuild = Utils.getVerifiedBuild(ctx);
         String buildType = (rawBuild == Utils.BuildType.UNKNOWN) ? "debug" : rawBuild.toString().toLowerCase();
-        String flavorStr = buildType + (ushark ? " (withUshark)" : " (withoutUshark)");
+        String flavorStr = editionName + " • " + buildType + (ushark ? " (withUshark)" : " (withoutUshark)");
         specBuildVariant.setText(flavorStr);
 
         String primaryAbi = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "unknown";
-        buildFlavorPill.setText("KotSafe v" + BuildConfig.VERSION_NAME + " • " + buildType + " / " + primaryAbi);
+        buildFlavorPill.setText("KotSafe • " + editionName + " • " + buildType + " / " + primaryAbi);
 
         specNativeEngine.setText("Active (CMake JNI / libchash / ARM64 ring buffer)");
 

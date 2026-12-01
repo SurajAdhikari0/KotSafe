@@ -580,7 +580,8 @@ public class AntivirusScanEngine {
                             } else if (isSelf) {
                                 entry.threatStatus = FileHashEntry.THREAT_CLEAN;
                                 entry.threatDetails = "Authorized KotSafe Sentinel Application";
-                            } else if (isBloomHit) {
+                            } else if (isBloomHit && !AppTrustEvaluator.VERDICT_MALICIOUS.equals(assessment.verdict)) {
+                                // An advisory Bloom hit must never override stronger malicious evidence.
                                 // Probabilistic pre-filter candidate: flag as SUSPICIOUS for triage/secondary verification.
                                 // Do not write a permanent SQLite block rule without verified signature or cloud confirmation.
                                 entry.threatStatus = FileHashEntry.THREAT_SUSPICIOUS;
@@ -1687,45 +1688,11 @@ public class AntivirusScanEngine {
                                 entry.signatureDbVersion = CURRENT_SIGNATURE_DB_VERSION;
                                 entry.modelVersion = CURRENT_MODEL_VERSION;
 
-                                boolean isSelfApk = false;
-                                if (FileHashEntry.FILE_CLASS_APK.equals(fileClass) || lowerName.endsWith(".apk")) {
-                                    try {
-                                        if (context != null) {
-                                            PackageInfo pi = context.getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(), 0);
-                                            if (pi != null && pi.packageName != null &&
-                                                    (pi.packageName.equals(context.getPackageName()) || pi.packageName.startsWith("com.kotsafe.security"))) {
-                                                isSelfApk = true;
-                                            }
-                                            // Split APK check: getPackageArchiveInfo returns null on split APKs!
-                                            if (!isSelfApk && context.getApplicationInfo() != null) {
-                                                ApplicationInfo myAi = context.getApplicationInfo();
-                                                String absPath = f.getAbsolutePath();
-                                                if (absPath.equals(myAi.sourceDir)) {
-                                                    isSelfApk = true;
-                                                } else if (myAi.splitSourceDirs != null) {
-                                                    for (String sPath : myAi.splitSourceDirs) {
-                                                        if (absPath.equals(sPath) || f.getName().equals(new File(sPath).getName())) {
-                                                            isSelfApk = true;
-                                                            break;
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    } catch (Exception ignored) {}
-
-                                    // Split APK or downloaded backup package fallback check
-                                    if (!isSelfApk && (lowerName.startsWith("split_") || lowerName.contains("kotsafe"))) {
-                                        try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(f)) {
-                                            if (zf.getEntry("lib/arm64-v8a/libkotengine.so") != null
-                                                    || zf.getEntry("lib/armeabi-v7a/libkotengine.so") != null
-                                                    || zf.getEntry("lib/x86_64/libkotengine.so") != null
-                                                    || zf.getEntry("lib/x86/libkotengine.so") != null) {
-                                                isSelfApk = true;
-                                            }
-                                        } catch (Exception ignored) {}
-                                    }
-                                }
+                                // Package names, filenames and ZIP entries are attacker-controlled.
+                                // Only the OS-reported installed paths qualify for self-exemption.
+                                ApplicationInfo ownInfo = context == null ? null : context.getApplicationInfo();
+                                boolean isSelfApk = ownInfo != null && InstalledApkIdentity.matches(
+                                        f, ownInfo.sourceDir, ownInfo.splitSourceDirs);
 
                                 if (isSelfApk) {
                                     entry.threatStatus = FileHashEntry.THREAT_CLEAN;
@@ -1740,34 +1707,20 @@ public class AntivirusScanEngine {
                                     entry.threatStatus = FileHashEntry.THREAT_MALICIOUS;
                                     String reason = builtInRule.family + " — " + builtInRule.reason;
                                     entry.threatDetails = "[Threat Intelligence] " + reason;
-                                } else if (isBloomHit) {
-                                    // Probabilistic pre-filter candidate: flag as SUSPICIOUS for triage/secondary verification
-                                    entry.threatStatus = FileHashEntry.THREAT_SUSPICIOUS;
-                                    entry.threatDetails = "[Threat Intelligence] Suspicious Hash Pre-Filter (Probabilistic Match — Cloud Verification Recommended)";
-                                } else if (yaraEngine != null) {
-                                    List<YaraRuleEngine.YaraMatch> matches = yaraEngine.scanFile(f);
-                                    if (!matches.isEmpty()) {
-                                        YaraRuleEngine.YaraMatch first = matches.get(0);
-                                        entry.threatStatus = AntivirusEvidenceItem.SEVERITY_MALICIOUS.equals(first.severity)
-                                                ? FileHashEntry.THREAT_MALICIOUS : FileHashEntry.THREAT_SUSPICIOUS;
-                                        entry.threatDetails = "[" + first.ruleName + "] " + first.description;
-                                    }
+                                } else {
+                                    List<YaraRuleEngine.YaraMatch> matches = yaraEngine == null
+                                            ? java.util.Collections.emptyList() : yaraEngine.scanFile(f);
+                                    FileScanEvidencePolicy.apply(entry, isBloomHit, matches);
                                 }
 
-                                // Defender-grade Evasion & Ransomware Canary Heuristics
+                                // Names and archive layout are warning signals, not proof of malware.
                                 if (isRansomwareCanary) {
-                                    entry.threatStatus = FileHashEntry.THREAT_MALICIOUS;
-                                    entry.threatDetails = "Ransomware Encrypted / Canary Artifact: " + name;
+                                    FileScanEvidencePolicy.warn(entry, "Possible ransomware-related filename: " + name);
                                 } else if (isDoubleExt) {
-                                    entry.threatStatus = FileHashEntry.THREAT_MALICIOUS;
-                                    entry.threatDetails = "Cloaked Double Extension (Evasion Dropper): " + name;
-                                } else {
-                                    String archiveThreat = inspectArchivePayloads(f);
-                                    if (archiveThreat != null) {
-                                        entry.threatStatus = FileHashEntry.THREAT_MALICIOUS;
-                                        entry.threatDetails = archiveThreat;
-                                    }
+                                    FileScanEvidencePolicy.warn(entry, "Misleading double extension: " + name);
                                 }
+                                String archiveWarning = inspectArchivePayloads(f);
+                                if (archiveWarning != null) FileScanEvidencePolicy.warn(entry, archiveWarning);
 
                                 // Dynamic Cloud Detection Rules for files (SIEM / Sentinel)
                                 if (Prefs.isDetectionRulesEnabled(context) && FileHashEntry.THREAT_CLEAN.equals(entry.threatStatus)) {
@@ -1848,7 +1801,7 @@ public class AntivirusScanEngine {
                 while ((n = zis.read(buf)) != -1) {
                     totalBytes += n;
                     if (totalBytes > 10 * 1024 * 1024) {
-                        return "Decompression ratio anomaly (potential Zip Bomb attack)";
+                        return "Archive inspection reached its 10 MB limit; contents need further review";
                     }
                 }
                 zis.closeEntry();

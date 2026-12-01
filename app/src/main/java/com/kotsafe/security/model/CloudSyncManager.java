@@ -62,6 +62,7 @@ public class CloudSyncManager {
     private ListenerRegistration mDeviceLoginListener;
     private ListenerRegistration mRulesListener;
     private ListenerRegistration mRemoteSocListener;
+    private ListenerRegistration mDashboardPolicyListener;
     private long mLoginListenerStartTime = 0;
     private long mSocListenerStartTime = 0;
 
@@ -149,24 +150,17 @@ public class CloudSyncManager {
             userData.put("lastActiveTime", FieldValue.serverTimestamp());
             userData.put("platform", "android");
 
-            // Safe defaults for posture if not exists
-            Map<String, Object> posture = new HashMap<>();
-            posture.put("threatScore", null);
-            posture.put("antivirusArmed", false);
-            posture.put("firewallActive", CaptureService.isServiceActive());
-            posture.put("currentStatus", "UNKNOWN");
-            posture.put("lastScanTime", null);
-            posture.put("threatsBlockedCount", 0);
-            userData.put("securityPosture", posture);
-
             db.collection(COL_USERS).document(uid)
                     .set(userData, SetOptions.merge())
-                    .addOnSuccessListener(unused -> Log.i(TAG, "User document synchronized: " + uid))
                     .addOnFailureListener(e -> Log.e(TAG, "Failed to sync user: " + e.getMessage()));
 
             // 2. Register Device Document under users/{uid}/devices/{deviceId}
             Map<String, Object> deviceData = new HashMap<>();
             deviceData.put("deviceId", deviceId);
+            deviceData.put("platform", "android");
+            deviceData.put("deviceType", "android");
+            deviceData.put("commandCapabilities", java.util.Arrays.asList("REMOTE_SCAN", "REMOTE_DISARM", "REMOTE_KILL_SWITCH"));
+            deviceData.put("supportsWebsitePolicy", true);
             deviceData.put("ownerUid", uid);
             deviceData.put("model", Build.MANUFACTURER + " " + Build.MODEL);
             deviceData.put("osVersion", "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
@@ -205,13 +199,11 @@ public class CloudSyncManager {
             posture.put("securityPosture.antivirusArmed", antivirusArmed);
             posture.put("securityPosture.firewallActive", firewallActive);
             posture.put("securityPosture.lastScanTime", lastScanTime);
-            posture.put("securityPosture.currentStatus", status);
-            posture.put("securityPosture.threatsBlockedCount", threatsFound);
-            posture.put("lastActiveTime", FieldValue.serverTimestamp());
-
-            db.collection(COL_USERS).document(uid)
-                    .update(posture)
-                    .addOnFailureListener(e -> Log.w(TAG, "Posture update deferred: " + e.getMessage()));
+            posture.put("securityPosture.scanStatus", status);
+            posture.put("securityPosture.lastScanFindings", threatsFound);
+            posture.put("securityPosture.reportedAt", FieldValue.serverTimestamp());
+            db.collection(COL_USERS).document(uid).collection(COL_DEVICES).document(getDeviceId())
+                    .update(posture).addOnFailureListener(e -> Log.w(TAG, "Device posture update deferred"));
         });
     }
 
@@ -231,11 +223,40 @@ public class CloudSyncManager {
             Map<String, Object> heartbeat = new HashMap<>();
             heartbeat.put("isOnline", true);
             heartbeat.put("lastHeartbeat", FieldValue.serverTimestamp());
+            heartbeat.put("commandCapabilities", java.util.Arrays.asList("REMOTE_SCAN", "REMOTE_DISARM", "REMOTE_KILL_SWITCH"));
+            heartbeat.put("supportsWebsitePolicy", true);
+            heartbeat.put("platform", "android");
+            Map<String, Object> devicePosture = new HashMap<>();
+            devicePosture.put("firewallActive", CaptureService.isServiceActive());
+            devicePosture.put("reportedAt", FieldValue.serverTimestamp());
+            android.content.SharedPreferences scan = mContext.getSharedPreferences("dashboard_scan_telemetry", Context.MODE_PRIVATE);
+            if (scan.contains("completedAt")) {
+                devicePosture.put("lastScanTime", scan.getLong("completedAt", 0));
+                devicePosture.put("lastScanFindings", scan.contains("findings") ? scan.getInt("findings", 0) : null);
+                devicePosture.put("scanStatus", scan.getString("status", "UNKNOWN"));
+            }
+            heartbeat.put("securityPosture", devicePosture);
+            long lastFeed = androidx.preference.PreferenceManager.getDefaultSharedPreferences(mContext)
+                    .getLong(ThreatFeedSyncManager.PREF_CLOUD_THREAT_LAST_SYNC_TS, 0);
+            if (lastFeed > 0) {
+                Map<String, Object> intelligence = new HashMap<>();
+                intelligence.put("lastSyncAt", lastFeed);
+                intelligence.put("version", Long.toString(lastFeed));
+                heartbeat.put("intelligence", intelligence);
+            }
+
 
             db.collection(COL_USERS).document(uid)
                     .collection(COL_DEVICES).document(deviceId)
                     .set(heartbeat, SetOptions.merge());
         });
+    }
+
+    public void recordDashboardScanResult(boolean success, int findings) {
+        android.content.SharedPreferences.Editor edit = mContext.getSharedPreferences("dashboard_scan_telemetry", Context.MODE_PRIVATE).edit();
+        edit.putLong("completedAt", System.currentTimeMillis()).putString("status", success ? "COMPLETED" : "FAILED");
+        if (success) edit.putInt("findings", Math.max(0, findings)); else edit.remove("findings");
+        edit.apply(); sendHeartbeat();
     }
 
     public interface SameAccountExitNodeDiscoveryListener {
@@ -736,9 +757,64 @@ public class CloudSyncManager {
                         if(expiry==null || expiry.toDate().getTime()<System.currentTimeMillis()){
                             doc.getReference().update("status","EXPIRED");continue;
                         }
-                        if(mRunningCommands.add(doc.getReference().getPath()))executeLocalDefenseCommand(cmd, uid, myDeviceId, doc.getReference());
+                        String path = doc.getReference().getPath();
+                        if (!mRunningCommands.add(path)) continue;
+                        try {
+                            String previous = commandJournal().claim(path, System.currentTimeMillis());
+                            if (previous != null) {
+                                finishRemoteCommand(doc.getReference(), "EXECUTED".equals(previous) ? "EXECUTED" : "FAILED");
+                            } else {
+                                executeLocalDefenseCommand(cmd, uid, myDeviceId, doc.getReference());
+                            }
+                        } catch (RuntimeException unavailable) {
+                            mRunningCommands.remove(path);
+                            Log.w(TAG, "Remote command admission unavailable");
+                        }
                     }
                 });
+    }
+
+    private RemoteCommandJournal commandJournal() {
+        return new RemoteCommandJournal(mContext.getSharedPreferences("remote_command_journal", Context.MODE_PRIVATE));
+    }
+
+    private void finishRemoteCommand(com.google.firebase.firestore.DocumentReference command, String status) {
+        try {
+            commandJournal().finish(command.getPath(), status, System.currentTimeMillis());
+            command.update("status", status, "completedAt", FieldValue.serverTimestamp())
+                    .addOnCompleteListener(result -> mRunningCommands.remove(command.getPath()));
+        } catch (RuntimeException unavailable) {
+            mRunningCommands.remove(command.getPath());
+            Log.w(TAG, "Remote command result could not be saved");
+        }
+    }
+
+    private void startRemoteScan(com.google.firebase.firestore.DocumentReference command) {
+        String requestId = command.getPath();
+        Handler handler = new Handler(Looper.getMainLooper());
+        java.util.concurrent.atomic.AtomicBoolean finished = new java.util.concurrent.atomic.AtomicBoolean();
+        AntivirusScanService.ScanServiceListener listener = new AntivirusScanService.ScanServiceListener() {
+            public void onPhaseChanged(String phase, int progress) {}
+            public void onFileProgress(String file, int current, int total) {}
+            public void onScanCompleted(AntivirusScanEngine.ScanResult result) {}
+            @Override public void onScanCompleted(String completedId, AntivirusScanEngine.ScanResult result) {
+                if (!requestId.equals(completedId) || !finished.compareAndSet(false, true)) return;
+                AntivirusScanService.unregisterListener(this);
+                finishRemoteCommand(command, result == null ? "FAILED" : "EXECUTED");
+            }
+        };
+        AntivirusScanService.registerListener(listener);
+        handler.postDelayed(() -> {
+            if (finished.compareAndSet(false, true)) {
+                AntivirusScanService.unregisterListener(listener);
+                finishRemoteCommand(command, "FAILED");
+            }
+        }, 10 * 60 * 1000L);
+        try {
+            AntivirusScanService.startScan(mContext, ScanModeConfig.ScanMode.QUICK, requestId);
+        } catch (RuntimeException failure) {
+            listener.onScanCompleted(requestId, null);
+        }
     }
 
     private void executeLocalDefenseCommand(String cmd, String uid, String myDeviceId, com.google.firebase.firestore.DocumentReference command) {
@@ -767,7 +843,8 @@ public class CloudSyncManager {
                     }
                 } else if ("REMOTE_SCAN".equalsIgnoreCase(cmd)) {
                     Log.i(TAG, "🔍 Triggering Antivirus scan via remote defense command");
-                    AntivirusScanService.startScan(mContext, ScanModeConfig.ScanMode.QUICK);
+                    startRemoteScan(command);
+                    return; // Only the matching scan completion can acknowledge success.
                 } else if ("REMOTE_DISARM".equalsIgnoreCase(cmd)) {
                     Log.i(TAG, "Stopping VPN via remote command");
                     if (CaptureService.isServiceActive()) {
@@ -776,10 +853,10 @@ public class CloudSyncManager {
                 } else {
                     throw new IllegalStateException("This remote command requires local user confirmation.");
                 }
-                command.update("status","EXECUTED","completedAt",FieldValue.serverTimestamp()).addOnCompleteListener(result->mRunningCommands.remove(command.getPath()));
+                finishRemoteCommand(command, "EXECUTED");
             } catch (Exception ex) {
                 Log.e(TAG, "Failed executing defense command " + cmd + ": " + ex.getMessage());
-                command.update("status","FAILED","completedAt",FieldValue.serverTimestamp()).addOnCompleteListener(result->mRunningCommands.remove(command.getPath()));
+                finishRemoteCommand(command, "FAILED");
             }
         });
     }
@@ -941,6 +1018,8 @@ public class CloudSyncManager {
                         String origin = doc.getString("originDeviceId");
                         // Do not re-process rules originating from this device
                         if (myDeviceId.equals(origin)) continue;
+                        // Website mirrors are never incrementally unblocked: the canonical policy listener reconciles them.
+                        if (origin == null || "web-dashboard".equals(origin)) continue;
 
                         String target = doc.getString("target");
                         String type = doc.getString("type");
@@ -974,40 +1053,32 @@ public class CloudSyncManager {
                     }
                 });
 
-        // Also listen to users/{uid} document for cloudFirewallRules array sync from Web Dashboard
-        db.collection(COL_USERS).document(uid)
-                .addSnapshotListener((doc, e) -> {
-                    if (e != null || doc == null || !doc.exists()) return;
-                    try {
-                        Object rawRules = doc.get("cloudFirewallRules");
-                        if (!(rawRules instanceof List)) return;
-                        List<?> list = (List<?>) rawRules;
-                        SecurityBlocklistManager blm = SecurityBlocklistManager.getInstance(mContext);
-                        for (Object item : list) {
-                            if (!(item instanceof Map)) continue;
-                            Map<?, ?> r = (Map<?, ?>) item;
-                            String domain = (String) r.get("domain");
-                            String action = (String) r.get("action");
-                            Boolean enabled = (Boolean) r.get("enabled");
-                            if (domain == null || domain.trim().isEmpty()) continue;
-                            String cleanDomain = domain.trim().toLowerCase();
-                            if (enabled == null || enabled) {
-                                if ("BLOCK".equalsIgnoreCase(action) || "DROP".equalsIgnoreCase(action)) {
-                                    blm.blockDomain(cleanDomain, "Blocked by user", "Web Dashboard");
-                                } else if ("ALLOW".equalsIgnoreCase(action)) {
-                                    blm.unblock(cleanDomain);
-                                }
-                            } else {
-                                blm.unblock(cleanDomain);
-                            }
-                        }
-                    } catch (Exception ex) {
-                        Log.w(TAG, "Failed syncing cloudFirewallRules: " + ex.getMessage());
-                    }
-                });
+        // One authoritative, atomic dashboard snapshot. Acknowledge only after local application.
+        mDashboardPolicyListener = db.collection(COL_USERS).document(uid).addSnapshotListener((doc, error) -> {
+            if (error != null || doc == null || !doc.exists()) return;
+            Object schema = doc.get("policySchemaVersion");
+            if (!(schema instanceof Number) || ((Number) schema).intValue() != 2) return;
+            Object raw = doc.get("cloudFirewallRules");
+            String version = doc.getString("rulesVersion");
+            if (!(raw instanceof List) || version == null || version.isEmpty()) return;
+            mExecutor.execute(() -> {
+                FirebaseUser active = FirebaseAuth.getInstance().getCurrentUser();
+                if (active == null || !uid.equals(active.getUid())) return;
+                Map<String, Object> acknowledgement = new HashMap<>();
+                acknowledgement.put("version", version);
+                try {
+                    int count = DashboardPolicyStore.apply(mContext, uid, (List<?>) raw);
+                    acknowledgement.put("status", "applied"); acknowledgement.put("ruleCount", count);
+                    acknowledgement.put("appliedAt", FieldValue.serverTimestamp());
+                } catch (Exception invalid) { acknowledgement.put("status", "failed"); }
+                Map<String, Object> update = new HashMap<>(); update.put("policySync", acknowledgement);
+                db.collection(COL_USERS).document(uid).collection(COL_DEVICES).document(myDeviceId).set(update, SetOptions.merge());
+            });
+        });
     }
 
     public synchronized void stopAllMeshListeners() {
+        if (mDashboardPolicyListener != null) { mDashboardPolicyListener.remove(); mDashboardPolicyListener = null; }
         if (mCommandListener != null) {
             mCommandListener.remove();
             mCommandListener = null;

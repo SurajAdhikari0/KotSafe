@@ -33,12 +33,15 @@ import android.content.SharedPreferences;
 
 import androidx.preference.PreferenceManager;
 
+import com.kotsafe.security.model.GeofenceAccessPolicy;
 import com.kotsafe.security.model.Prefs;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 public class GatewayProfileManager {
@@ -76,6 +79,14 @@ public class GatewayProfileManager {
 
     public static synchronized void saveProfile(Context context, GatewayProfile profile) {
         if (context == null || profile == null) return;
+        if (GeofenceAccessPolicy.isCountryRestricted(profile.countryCode)) {
+            throw new SecurityException("Exit node pairing from restricted jurisdiction (" + profile.countryCode + ") is prohibited.");
+        }
+        if (profile.countryCode == null || profile.countryCode.trim().isEmpty()) {
+            profile.countryCode = autoDetectCountry(profile.name);
+            profile.countryName = GeofenceAccessPolicy.getCountryDisplayName(profile.countryCode);
+        }
+
         List<GatewayProfile> list = getProfiles(context);
         boolean replaced = false;
         for (int i = 0; i < list.size(); i++) {
@@ -86,9 +97,85 @@ public class GatewayProfileManager {
             }
         }
         if (!replaced) {
+            // Assign next priority tier if unassigned
+            if (profile.priority <= 1 && !list.isEmpty()) {
+                profile.priority = list.size() + 1;
+            }
             list.add(profile);
         }
         saveProfiles(context, list);
+    }
+
+    /**
+     * Auto-detects country code based on profile name hints or defaults to IN.
+     */
+    public static String autoDetectCountry(String name) {
+        if (name == null) return "IN";
+        String lower = name.toLowerCase();
+        if (lower.contains("india") || lower.contains("mumbai") || lower.contains("delhi") || lower.contains("blr")) return "IN";
+        if (lower.contains("us") || lower.contains("usa") || lower.contains("america") || lower.contains("york") || lower.contains("ny") || lower.contains("california")) return "US";
+        if (lower.contains("uae") || lower.contains("dubai") || lower.contains("abu dhabi")) return "AE";
+        if (lower.contains("uk") || lower.contains("london") || lower.contains("britain")) return "GB";
+        if (lower.contains("singapore") || lower.contains("sg")) return "SG";
+        if (lower.contains("germany") || lower.contains("de") || lower.contains("frankfurt")) return "DE";
+        if (lower.contains("qatar") || lower.contains("doha")) return "QA";
+        if (lower.contains("saudi") || lower.contains("riyadh")) return "SA";
+        if (lower.contains("kuwait")) return "KW";
+        return "IN";
+    }
+
+    /**
+     * Selects best failover profile candidate.
+     * If strictCountryLock is TRUE, only candidates in the EXACT same country are permitted.
+     * If no intra-country candidates exist, returns null so the kill-switch and user prompt trigger.
+     */
+    public static GatewayProfile getFailoverCandidate(Context context, GatewayProfile failedProfile, boolean strictCountryLock) {
+        if (context == null || failedProfile == null) return null;
+        List<GatewayProfile> list = getProfiles(context);
+        List<GatewayProfile> candidates = new ArrayList<>();
+
+        for (GatewayProfile p : list) {
+            if (p.id.equals(failedProfile.id)) continue;
+            if (GeofenceAccessPolicy.isCountryRestricted(p.countryCode)) continue;
+
+            if (strictCountryLock) {
+                // Intra-country only
+                if (p.countryCode.equalsIgnoreCase(failedProfile.countryCode)) {
+                    candidates.add(p);
+                }
+            } else {
+                candidates.add(p);
+            }
+        }
+
+        if (candidates.isEmpty()) {
+            return null;
+        }
+
+        // Sort by priority ascending (1 = highest priority)
+        Collections.sort(candidates, Comparator.comparingInt(a -> a.priority));
+        return candidates.get(0);
+    }
+
+    /**
+     * Finds highest-priority available candidate in a DIFFERENT country for the Cross-Region prompt.
+     */
+    public static GatewayProfile getCrossRegionBackup(Context context, GatewayProfile failedProfile) {
+        if (context == null || failedProfile == null) return null;
+        List<GatewayProfile> list = getProfiles(context);
+        List<GatewayProfile> crossRegionCandidates = new ArrayList<>();
+
+        for (GatewayProfile p : list) {
+            if (p.id.equals(failedProfile.id)) continue;
+            if (GeofenceAccessPolicy.isCountryRestricted(p.countryCode)) continue;
+            if (!p.countryCode.equalsIgnoreCase(failedProfile.countryCode)) {
+                crossRegionCandidates.add(p);
+            }
+        }
+
+        if (crossRegionCandidates.isEmpty()) return null;
+        Collections.sort(crossRegionCandidates, Comparator.comparingInt(a -> a.priority));
+        return crossRegionCandidates.get(0);
     }
 
     public static synchronized void deleteProfile(Context context, String profileId) {

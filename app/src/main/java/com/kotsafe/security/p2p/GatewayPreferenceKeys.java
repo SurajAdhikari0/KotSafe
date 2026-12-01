@@ -60,8 +60,17 @@ public final class GatewayPreferenceKeys {
     public static final String HOST_PAUSE_ON_LOW_BATTERY = "personal_gateway_host_pause_on_low_battery";
     public static final String HOST_WIFI_ONLY = "personal_gateway_host_wifi_only";
 
+    // P2P GPS Geo-Matching & Host GPS Sharing
+    public static final String PREF_SHARE_HOST_GPS = "pref_p2p_share_host_gps";
+    public static final String PREF_ROUTE_EXIT_NODE_GPS = "pref_p2p_route_exit_node_gps";
+
     // Strict Per-App VPN-Only Lockdown Mode
     public static final String VPN_ONLY_LOCKDOWN_ENABLED = "personal_gateway_vpn_only_lockdown";
+
+    // Strict Country Lock & Smart Cross-Region Interlock
+    public static final String PREF_STRICT_COUNTRY_LOCK = "pref_p2p_strict_country_lock";
+    public static final String PREF_PREFERRED_COUNTRY = "pref_p2p_preferred_country";
+    public static final String PREF_CROSS_REGION_INTERLOCK = "pref_p2p_cross_region_interlock";
 
     private GatewayPreferenceKeys() { }
 }

@@ -462,10 +462,13 @@
                             android:background="@color/cardBorderSubtle" />
 
                         <!-- Share Host GPS Switch -->
+                        <!-- Host Share GPS Feature (Full Power only) -->
                         <LinearLayout
+                            android:id="@+id/layout_host_share_gps"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:gravity="center_vertical"
+                            android:visibility="gone"
                             android:orientation="horizontal">
 
                             <LinearLayout
@@ -791,15 +794,43 @@
                             android:gravity="center_vertical"
                             android:orientation="horizontal">
 
-                            <TextView
-                                android:id="@+id/tv_client_node_name"
+                            <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="No paired exit node"
-                                android:textSize="14sp"
-                                android:textStyle="bold"
-                                android:textColor="@color/cardWorkbenchText" />
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/tv_client_country_badge"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="🌐 Global Mesh"
+                                    android:textSize="11sp"
+                                    android:textStyle="bold"
+                                    android:textColor="@color/p2pAccent" />
+
+                                <TextView
+                                    android:id="@+id/tv_client_node_name"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="No paired exit node"
+                                    android:textSize="14sp"
+                                    android:textStyle="bold"
+                                    android:textColor="@color/cardWorkbenchText" />
+                            </LinearLayout>
+
+                            <ImageView
+                                android:id="@+id/btn_switch_node_pool"
+                                android:layout_width="28dp"
+                                android:layout_height="28dp"
+                                android:layout_marginEnd="6dp"
+                                android:padding="4dp"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:contentDescription="Switch Node / Manage Priority"
+                                android:src="@drawable/ic_globe"
+                                android:tint="@color/p2pAccent"
+                                android:visibility="gone" />
 
                             <ImageView
                                 android:id="@+id/btn_edit_profile_name"
@@ -926,33 +957,72 @@
                             </LinearLayout>
                         </LinearLayout>
 
-                        <!-- 1-Tap Egress IP & Residential Leak Checker Button -->
+                        <!-- Diagnostic & Benchmark Action Row -->
                         <LinearLayout
-                            android:id="@+id/btn_client_check_leak"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
-                            android:gravity="center"
-                            android:paddingVertical="9dp"
-                            android:paddingHorizontal="12dp"
-                            android:background="@drawable/bg_p2p_action_btn"
-                            android:clickable="true"
-                            android:focusable="true">
+                            android:orientation="horizontal">
 
-                            <ImageView
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
-                                android:src="@drawable/ic_shield_check"
-                                app:tint="@color/p2pAccent" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
+                            <!-- Speedtest Benchmark Button -->
+                            <LinearLayout
+                                android:id="@+id/btn_run_mesh_speedtest"
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:text="🛡️ Test Egress IP &amp; Home Shield"
-                                android:textSize="12sp"
-                                android:textStyle="bold"
-                                android:textColor="@color/p2pAccent" />
+                                android:layout_weight="1"
+                                android:layout_marginEnd="6dp"
+                                android:gravity="center"
+                                android:paddingVertical="9dp"
+                                android:paddingHorizontal="10dp"
+                                android:background="@drawable/bg_p2p_action_btn"
+                                android:clickable="true"
+                                android:focusable="true">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:src="@drawable/ic_bolt"
+                                    app:tint="@color/p2pAccent" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="6dp"
+                                    android:text="⚡ Speedtest"
+                                    android:textSize="12sp"
+                                    android:textStyle="bold"
+                                    android:textColor="@color/p2pAccent" />
+                            </LinearLayout>
+
+                            <!-- 1-Tap Egress IP & Residential Leak Checker Button -->
+                            <LinearLayout
+                                android:id="@+id/btn_client_check_leak"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:layout_marginStart="6dp"
+                                android:gravity="center"
+                                android:paddingVertical="9dp"
+                                android:paddingHorizontal="10dp"
+                                android:background="@drawable/bg_p2p_action_btn"
+                                android:clickable="true"
+                                android:focusable="true">
+
+                                <ImageView
+                                    android:layout_width="16dp"
+                                    android:layout_height="16dp"
+                                    android:src="@drawable/ic_shield_check"
+                                    app:tint="#38BDF8" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="6dp"
+                                    android:text="🛡️ Test Egress IP"
+                                    android:textSize="12sp"
+                                    android:textStyle="bold"
+                                    android:textColor="#38BDF8" />
+                            </LinearLayout>
                         </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
@@ -1016,6 +1086,48 @@
 
                             <androidx.appcompat.widget.SwitchCompat
                                 android:id="@+id/switch_client_kill_switch"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="10dp"
+                            android:background="@color/cardBorderSubtle" />
+
+                        <!-- Strict Country Lock (Regional Failover Interlock) -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Strict Country Lock (Regional Kill-Switch)"
+                                    android:textSize="13sp"
+                                    android:textStyle="bold"
+                                    android:textColor="@color/cardWorkbenchText" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="Locks egress strictly to the node's country. Blocks cross-region failover until approved."
+                                    android:textSize="11sp"
+                                    android:textColor="@color/cardWorkbenchSubtext" />
+                            </LinearLayout>
+
+                            <androidx.appcompat.widget.SwitchCompat
+                                android:id="@+id/switch_client_strict_country_lock"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content" />
                         </LinearLayout>

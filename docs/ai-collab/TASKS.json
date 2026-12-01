@@ -223,5 +223,86 @@
     "status": "done",
     "created": "2026-11-19 23:59 IST",
     "updated": "2026-11-20 00:12 IST"
+  },
+  {
+    "id": "T026",
+    "title": "Implement F03/F05 device ownership and dashboard command contracts with emulator tests",
+    "detail": "Preserve completed T024 Bloom changes. Scope: Firestore global device ownership, dashboard expiring scan command producer, isolated emulator regression tests and shared handoff.",
+    "owner": "Codex",
+    "status": "done",
+    "created": "2026-11-20 07:30 IST",
+    "updated": "2026-11-20 07:34 IST"
+  },
+  {
+    "id": "T027",
+    "title": "Fix Host GPS permission prompt and enforce Full-Power exclusive visibility for all P2P GPS features",
+    "detail": "Replaced legacy ActivityCompat.requestPermissions with modern ActivityResultContracts.RequestMultiplePermissions launcher, fixed switch event handling, and strictly isolated all P2P GPS sharing and routing features to Full-Power flavor only.",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-11-20 07:31 IST",
+    "updated": "2026-11-20 07:42 IST"
+  },
+  {
+    "id": "T028",
+    "title": "Harden outbound TLS, CSRF and desktop signed feeds; continue engineering backlog",
+    "detail": "T027: preserve concurrent P2P/GPS changes; targeted backend and desktop security fixes and regression tests, deployment and remaining phases recorded separately.",
+    "owner": "Codex",
+    "status": "in progress",
+    "created": "2026-11-20 07:36 IST",
+    "updated": "2026-11-20 07:36 IST"
+  },
+  {
+    "id": "T029",
+    "title": "Display Standard Edition or Full-Power Edition in About section and Build Info",
+    "detail": "Show Standard Edition or Full-Power Edition dynamically in AboutActivity header pill, About description card badge, BuildInfoDialog specification sheet, and MainActivity security profile about version pill.",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-11-20 08:05 IST",
+    "updated": "2026-11-20 08:11 IST"
+  },
+  {
+    "id": "T030",
+    "title": "Handle authenticated session in About section Cloud Account row and LoginActivity",
+    "detail": "Show signed-in email and Cloud Account status dialog when clicking on Cloud Account in About section if authenticated, rather than unconditionally launching Google login form. Also added active session pill to LoginActivity.",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-11-20 08:20 IST",
+    "updated": "2026-11-20 08:26 IST"
+  },
+  {
+    "id": "T031",
+    "title": "Implement Regional Jurisdiction Guard and P2P Exit Node Country Interlock",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-11-20 09:12 IST",
+    "updated": "2026-11-20 09:30 IST"
+  },
+  {
+    "id": "T032",
+    "title": "Implement P2P Mesh Speedtest and Live Throughput Visualizer",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-11-20 09:32 IST",
+    "updated": "2026-11-20 09:56 IST"
+  },
+  {
+    "id": "T033",
+    "title": "Hide P2P Encrypted Mesh live telemetry chips row when P2P is off",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-11-20 11:15 IST",
+    "updated": "2026-11-20 11:16 IST"
+  },
+  {
+    "id": "T034",
+    "title": "User dashboard integration, truthful device health and policy synchronization",
+    "detail": "Approved by user: implement incident inbox, IOC reports, per-device health, supported command history/restore, policy acknowledgement, subscription seats, filtered exports; align Android/desktop producers, preserve existing edits, no deployment.",
+    "owner": "Codex",
+    "status": "in progress",
+    "created": "2026-12-01 16:56 IST",
+    "updated": "2026-12-01 16:56 IST"
   }
 ]

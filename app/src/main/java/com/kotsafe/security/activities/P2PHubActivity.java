@@ -40,6 +40,7 @@ import com.kotsafe.security.activities.prefs.P2PAppRoutingActivity;
 import com.kotsafe.security.activities.prefs.SettingsActivity;
 import com.kotsafe.security.fragments.prefs.P2PExitNodeSettings;
 import com.kotsafe.security.model.CaptureSettings;
+import com.kotsafe.security.model.GeofenceAccessPolicy;
 import com.kotsafe.security.model.KotSafeUserManager;
 import com.kotsafe.security.model.Prefs;
 import com.kotsafe.security.model.DeviceLocationManager;
@@ -54,6 +55,7 @@ import com.kotsafe.security.p2p.GatewayPreferenceKeys;
 import com.kotsafe.security.p2p.GatewayProfile;
 import com.kotsafe.security.p2p.GatewayProfileManager;
 import com.kotsafe.security.p2p.GatewayTelemetry;
+import com.kotsafe.security.p2p.P2PSpeedtestDialog;
 import com.kotsafe.security.p2p.SecurePairingBundle;
 
 public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Listener {
@@ -83,11 +85,13 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     // Client Views
     private SwitchCompat mSwitchClient;
     private TextView mTvClientStatusBadge;
+    private TextView mTvClientCountryBadge;
     private TextView mTvClientNodeName;
     private TextView mTvClientNodeTelemetry;
     private View mBtnClientScanQr;
     private View mBtnClientPasteCode;
     private ImageView mBtnEditProfileName;
+    private ImageView mBtnSwitchNodePool;
 
     // 1-Tap Same-Account Auto-Discovery
     private View mCardClientAutoDiscovered;
@@ -106,12 +110,16 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     private TextView mTvClientHostHealth;
 
     // Client 1-Tap Egress IP Leak Checker & Guards
+    private View mBtnRunMeshSpeedtest;
     private View mBtnClientCheckLeak;
     private SwitchCompat mSwitchClientKillSwitch;
+    private SwitchCompat mSwitchClientStrictCountryLock;
     private SwitchCompat mSwitchClientLocalLan;
     private View mLayoutClientRouteGps;
     private SwitchCompat mSwitchClientRouteGps;
+    private View mLayoutHostShareGps;
     private SwitchCompat mSwitchHostShareGps;
+    private androidx.activity.result.ActivityResultLauncher<String[]> mLocationPermissionLauncher;
 
     // Timezone Sentinel
     private View mCardTimezoneAdvisory;
@@ -134,6 +142,31 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
 
         mPrefs = PreferenceManager.getDefaultSharedPreferences(this);
         mActiveBackendProvider = BackendProviderFactory.getConfigured(this);
+
+        mLocationPermissionLauncher = registerForActivityResult(
+                new androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+                result -> {
+                    boolean fine = Boolean.TRUE.equals(result.get(Manifest.permission.ACCESS_FINE_LOCATION));
+                    boolean coarse = Boolean.TRUE.equals(result.get(Manifest.permission.ACCESS_COARSE_LOCATION));
+                    if (fine || coarse) {
+                        mPrefs.edit().putBoolean(GatewayPreferenceKeys.PREF_SHARE_HOST_GPS, true).apply();
+                        mBindingUi = true;
+                        if (mSwitchHostShareGps != null) {
+                            mSwitchHostShareGps.setChecked(true);
+                        }
+                        mBindingUi = false;
+                        Toast.makeText(this, "📍 Exit Node GPS sharing enabled", Toast.LENGTH_SHORT).show();
+                    } else {
+                        mBindingUi = true;
+                        if (mSwitchHostShareGps != null) {
+                            mSwitchHostShareGps.setChecked(false);
+                        }
+                        mBindingUi = false;
+                        mPrefs.edit().putBoolean(GatewayPreferenceKeys.PREF_SHARE_HOST_GPS, false).apply();
+                        Toast.makeText(this, "Location permission is required to share GPS coordinates", Toast.LENGTH_LONG).show();
+                    }
+                }
+        );
 
         Toolbar toolbar = findViewById(R.id.toolbar);
         if (toolbar != null) {
@@ -211,15 +244,22 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         mBtnRegenerateQr = findViewById(R.id.btn_regenerate_qr);
         mSwitchHostLowBattery = findViewById(R.id.switch_host_low_battery);
         mSwitchHostWifiOnly = findViewById(R.id.switch_host_wifi_only);
+        mLayoutHostShareGps = findViewById(R.id.layout_host_share_gps);
         mSwitchHostShareGps = findViewById(R.id.switch_host_share_gps);
+        if (mLayoutHostShareGps != null) {
+            boolean isFullPower = ExitNodeGpsRouter.isFullPowerEdition();
+            mLayoutHostShareGps.setVisibility(isFullPower ? View.VISIBLE : View.GONE);
+        }
 
         mSwitchClient = findViewById(R.id.switch_client_enable);
         mTvClientStatusBadge = findViewById(R.id.tv_client_status_badge);
+        mTvClientCountryBadge = findViewById(R.id.tv_client_country_badge);
         mTvClientNodeName = findViewById(R.id.tv_client_node_name);
         mTvClientNodeTelemetry = findViewById(R.id.tv_client_node_telemetry);
         mBtnClientScanQr = findViewById(R.id.btn_client_scan_qr);
         mBtnClientPasteCode = findViewById(R.id.btn_client_paste_code);
         mBtnEditProfileName = findViewById(R.id.btn_edit_profile_name);
+        mBtnSwitchNodePool = findViewById(R.id.btn_switch_node_pool);
 
         mCardClientAutoDiscovered = findViewById(R.id.card_client_auto_discovered);
         mTvDiscoveredDeviceName = findViewById(R.id.tv_discovered_device_name);
@@ -232,8 +272,10 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         mTvClientTransport = findViewById(R.id.tv_client_transport);
         mTvClientHostHealth = findViewById(R.id.tv_client_host_health);
 
+        mBtnRunMeshSpeedtest = findViewById(R.id.btn_run_mesh_speedtest);
         mBtnClientCheckLeak = findViewById(R.id.btn_client_check_leak);
         mSwitchClientKillSwitch = findViewById(R.id.switch_client_kill_switch);
+        mSwitchClientStrictCountryLock = findViewById(R.id.switch_client_strict_country_lock);
         mSwitchClientLocalLan = findViewById(R.id.switch_client_local_lan);
         mLayoutClientRouteGps = findViewById(R.id.layout_client_route_gps);
         mSwitchClientRouteGps = findViewById(R.id.switch_client_route_gps);
@@ -365,22 +407,32 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         }
 
         if (mSwitchHostShareGps != null) {
-            mSwitchHostShareGps.setChecked(mPrefs.getBoolean("pref_p2p_share_host_gps", false));
-            mSwitchHostShareGps.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                if (!buttonView.isPressed()) return;
-                if (isChecked) {
-                    DeviceLocationManager dlm = DeviceLocationManager.getInstance(this);
-                    if (!dlm.hasLocationPermission()) {
-                        androidx.core.app.ActivityCompat.requestPermissions(
-                                this,
-                                new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
-                                1092
-                        );
-                    }
+            boolean isFullPower = ExitNodeGpsRouter.isFullPowerEdition();
+            if (!isFullPower) {
+                if (mLayoutHostShareGps != null) {
+                    mLayoutHostShareGps.setVisibility(View.GONE);
                 }
-                mPrefs.edit().putBoolean("pref_p2p_share_host_gps", isChecked).apply();
-                Toast.makeText(this, isChecked ? "📍 Exit Node GPS sharing enabled" : "GPS sharing disabled", Toast.LENGTH_SHORT).show();
-            });
+            } else {
+                mSwitchHostShareGps.setChecked(mPrefs.getBoolean(GatewayPreferenceKeys.PREF_SHARE_HOST_GPS, false));
+                mSwitchHostShareGps.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                    if (mBindingUi) return;
+                    if (isChecked) {
+                        DeviceLocationManager dlm = DeviceLocationManager.getInstance(this);
+                        if (!dlm.hasLocationPermission()) {
+                            mBindingUi = true;
+                            buttonView.setChecked(false);
+                            mBindingUi = false;
+                            mLocationPermissionLauncher.launch(new String[]{
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                            });
+                            return;
+                        }
+                    }
+                    mPrefs.edit().putBoolean(GatewayPreferenceKeys.PREF_SHARE_HOST_GPS, isChecked).apply();
+                    Toast.makeText(this, isChecked ? "📍 Exit Node GPS sharing enabled" : "GPS sharing disabled", Toast.LENGTH_SHORT).show();
+                });
+            }
         }
     }
 
@@ -430,6 +482,11 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     }
 
     private void enableHostMode() {
+        if (GeofenceAccessPolicy.isDeviceRestricted(this)) {
+            Toast.makeText(this, "⚠️ Exit Node hosting is prohibited in restricted jurisdictions", Toast.LENGTH_LONG).show();
+            if (mSwitchHost != null) mSwitchHost.setChecked(false);
+            return;
+        }
         if (mPrefs.getBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false)) {
             Toast.makeText(this, "⚠️ Please disable Client routing before hosting", Toast.LENGTH_SHORT).show();
             if (mSwitchHost != null) mSwitchHost.setChecked(false);
@@ -553,6 +610,13 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
             mBtnAutoDiscoverConnect.setOnClickListener(v -> handleAutoDiscoverConnect());
         }
 
+        if (mBtnRunMeshSpeedtest != null) {
+            mBtnRunMeshSpeedtest.setOnClickListener(v -> {
+                ensureClientRelayLoopbackRunning();
+                P2PSpeedtestDialog.show(getSupportFragmentManager());
+            });
+        }
+
         if (mBtnClientCheckLeak != null) {
             mBtnClientCheckLeak.setOnClickListener(v -> {
                 ensureClientRelayLoopbackRunning();
@@ -571,6 +635,19 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
                 mPrefs.edit().putBoolean(GatewayPreferenceKeys.KILL_SWITCH, isChecked).apply();
                 Toast.makeText(this, isChecked ? "🛡️ Kill-Switch Enabled: Internet blocked if peer drops" : "Kill-Switch Disabled", Toast.LENGTH_SHORT).show();
             });
+        }
+
+        if (mSwitchClientStrictCountryLock != null) {
+            mSwitchClientStrictCountryLock.setChecked(mPrefs.getBoolean(GatewayPreferenceKeys.PREF_STRICT_COUNTRY_LOCK, true));
+            mSwitchClientStrictCountryLock.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (!buttonView.isPressed()) return;
+                mPrefs.edit().putBoolean(GatewayPreferenceKeys.PREF_STRICT_COUNTRY_LOCK, isChecked).apply();
+                Toast.makeText(this, isChecked ? "🔒 Strict Country Lock: Cross-region failover blocked" : "Country Lock Disabled: Fastest node failover", Toast.LENGTH_SHORT).show();
+            });
+        }
+
+        if (mBtnSwitchNodePool != null) {
+            mBtnSwitchNodePool.setOnClickListener(v -> showNodePoolDialog());
         }
 
         if (mSwitchClientLocalLan != null) {
@@ -732,11 +809,23 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     }
 
     private void proceedWithPairing(SecurePairingBundle bundle) {
-        Toast.makeText(this, "Pairing with " + bundle.room + "...", Toast.LENGTH_SHORT).show();
-
         String profName = "Exit Node (" + (bundle.room.length() > 8 ? bundle.room.substring(0, 8) : bundle.room) + ")";
         String effectiveClientToken = "client_" + bundle.room;
-        GatewayProfile prof = new GatewayProfile("prof_" + System.currentTimeMillis(), profName, bundle.toQrUri(), effectiveClientToken, System.currentTimeMillis());
+        String detectedCountry = GatewayProfileManager.autoDetectCountry(profName);
+
+        if (GeofenceAccessPolicy.isCountryRestricted(detectedCountry)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("⚠️ Restricted Jurisdiction")
+                    .setMessage("Exit nodes hosted in or originating from restricted jurisdictions (PK, BD, CN, AF) cannot be paired pursuant to KotSafe security policy.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+
+        Toast.makeText(this, "Pairing with " + bundle.room + "...", Toast.LENGTH_SHORT).show();
+
+        int nextPriority = GatewayProfileManager.getProfiles(this).size() + 1;
+        GatewayProfile prof = new GatewayProfile("prof_" + System.currentTimeMillis(), profName, bundle.toQrUri(), effectiveClientToken, System.currentTimeMillis(), bundle.exitIp, detectedCountry, nextPriority);
 
         if (bundle.exitIp != null && !bundle.exitIp.isEmpty()) {
             prof.exitIp = bundle.exitIp;
@@ -918,8 +1007,15 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         GatewayProfile activeProfile = GatewayProfileManager.getActiveProfile(this);
         if (activeProfile != null && activeProfile.name != null && !activeProfile.name.isEmpty()) {
             mTvClientNodeName.setText(activeProfile.name);
+            if (mTvClientCountryBadge != null) {
+                mTvClientCountryBadge.setVisibility(View.VISIBLE);
+                mTvClientCountryBadge.setText(activeProfile.getCountryBadge());
+            }
             if (mBtnEditProfileName != null) {
                 mBtnEditProfileName.setVisibility(View.VISIBLE);
+            }
+            if (mBtnSwitchNodePool != null) {
+                mBtnSwitchNodePool.setVisibility(GatewayProfileManager.getProfiles(this).size() > 1 ? View.VISIBLE : View.GONE);
             }
             if (clientOn) {
                 mTvClientStatusBadge.setText("🟢 ACTIVE ROUTE");
@@ -937,8 +1033,14 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
             }
         } else {
             mTvClientNodeName.setText("No paired exit node");
+            if (mTvClientCountryBadge != null) {
+                mTvClientCountryBadge.setVisibility(View.GONE);
+            }
             if (mBtnEditProfileName != null) {
                 mBtnEditProfileName.setVisibility(View.GONE);
+            }
+            if (mBtnSwitchNodePool != null) {
+                mBtnSwitchNodePool.setVisibility(View.GONE);
             }
             mTvClientStatusBadge.setText("⚪ STANDBY");
             mTvClientStatusBadge.setTextColor(Color.parseColor("#38BDF8"));
@@ -947,6 +1049,9 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
 
         if (mSwitchClientKillSwitch != null) {
             mSwitchClientKillSwitch.setChecked(mPrefs.getBoolean(GatewayPreferenceKeys.KILL_SWITCH, false));
+        }
+        if (mSwitchClientStrictCountryLock != null) {
+            mSwitchClientStrictCountryLock.setChecked(mPrefs.getBoolean(GatewayPreferenceKeys.PREF_STRICT_COUNTRY_LOCK, true));
         }
         if (mSwitchClientLocalLan != null) {
             mSwitchClientLocalLan.setChecked(mPrefs.getBoolean(GatewayPreferenceKeys.LOCAL_SERVICE_ACCESS, false));
@@ -1072,6 +1177,43 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
                     } else {
                         Toast.makeText(this, "Failed to update profile name", Toast.LENGTH_SHORT).show();
                     }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showNodePoolDialog() {
+        java.util.List<GatewayProfile> profiles = GatewayProfileManager.getProfiles(this);
+        if (profiles.isEmpty()) {
+            Toast.makeText(this, "No paired exit nodes in pool", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        GatewayProfile active = GatewayProfileManager.getActiveProfile(this);
+        String[] items = new String[profiles.size()];
+        int checkedItem = 0;
+        for (int i = 0; i < profiles.size(); i++) {
+            GatewayProfile p = profiles.get(i);
+            items[i] = p.getCountryBadge() + " - " + p.name + (active != null && p.id.equals(active.id) ? " (Active)" : "");
+            if (active != null && p.id.equals(active.id)) {
+                checkedItem = i;
+            }
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("🌐 P2P Mesh Gateway Pool & Priorities")
+                .setSingleChoiceItems(items, checkedItem, (dialog, which) -> {
+                    GatewayProfile selected = profiles.get(which);
+                    if (GeofenceAccessPolicy.isCountryRestricted(selected.countryCode)) {
+                        Toast.makeText(this, "⚠️ Cannot connect to restricted jurisdiction (" + selected.countryCode + ")", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    GatewayProfileManager.setActiveProfile(this, selected);
+                    dialog.dismiss();
+                    updateClientUI();
+                    if (mPrefs.getBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false)) {
+                        enableClientMode();
+                    }
+                    Toast.makeText(this, "Switched route to " + selected.name + " (" + selected.countryCode + ")", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();

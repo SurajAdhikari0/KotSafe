@@ -62,6 +62,7 @@ import androidx.preference.PreferenceManager;
 import com.kotsafe.security.Log;
 import com.kotsafe.security.R;
 import com.kotsafe.security.activities.MainActivity;
+import com.kotsafe.security.p2p.GatewayPreferenceKeys;
 
 import android.content.IntentFilter;
 import android.net.ConnectivityManager;
@@ -473,7 +474,8 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
                 msg.put("exitIp", hostIp);
             }
 
-            boolean shareGps = prefs.getBoolean("pref_p2p_share_host_gps", false);
+            boolean shareGps = com.kotsafe.security.p2p.ExitNodeGpsRouter.isFullPowerEdition()
+                    && prefs.getBoolean(GatewayPreferenceKeys.PREF_SHARE_HOST_GPS, false);
             if (shareGps) {
                 try {
                     DeviceLocationManager dlm = DeviceLocationManager.getInstance(this);
@@ -506,7 +508,7 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
                     activeStreams > 0 ? "ACTIVE" : "STANDBY",
                     hostIp != null ? hostIp : "",
                     8095,
-                    0,
+                    com.kotsafe.security.p2p.GatewayTelemetry.getInstance().getTotalBytes(),
                     activeStreams,
                     hostBundle
             );

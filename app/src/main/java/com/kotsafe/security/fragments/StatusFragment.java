@@ -1542,7 +1542,7 @@ public class StatusFragment extends Fragment implements AppStateListener, MenuPr
             }
             if (mGatewayCardIpRow != null) mGatewayCardIpRow.setVisibility(View.GONE);
             if (mGatewayCardDeviceIpRow != null) mGatewayCardDeviceIpRow.setVisibility(View.GONE);
-            if (mGatewayCardTelemetryRow != null) mGatewayCardTelemetryRow.setVisibility(View.VISIBLE);
+            if (mGatewayCardTelemetryRow != null) mGatewayCardTelemetryRow.setVisibility(View.GONE);
             return;
         }
 

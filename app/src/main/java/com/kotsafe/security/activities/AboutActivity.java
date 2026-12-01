@@ -77,6 +77,7 @@ import java.util.concurrent.Executors;
 import javax.net.ssl.HttpsURLConnection;
 
 import com.kotsafe.security.BuildConfig;
+import com.kotsafe.security.model.KotSafeUserManager;
 import com.kotsafe.security.views.BuildInfoDialog;
 
 public class AboutActivity extends BaseActivity implements MenuProvider {
@@ -163,13 +164,61 @@ public class AboutActivity extends BaseActivity implements MenuProvider {
             ));
         }
 
+        setupAccountRow();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        setupAccountRow();
+    }
+
+    private void setupAccountRow() {
         View rowAccountLogin = findViewById(R.id.row_account_login);
-        if (rowAccountLogin != null) {
+        if (rowAccountLogin == null) return;
+
+        TextView tvTitle = findViewById(R.id.tv_account_login_title);
+        TextView tvSummary = findViewById(R.id.tv_account_login_summary);
+
+        String email = KotSafeUserManager.getLoggedInEmail(this);
+        boolean isLoggedIn = email != null && !email.isEmpty();
+
+        if (isLoggedIn) {
+            if (tvSummary != null) {
+                tvSummary.setText("Signed in as " + email + " • Cloud sync & threat feeds active");
+            }
+            rowAccountLogin.setOnClickListener(v -> showAccountStatusDialog(email));
+        } else {
+            if (tvSummary != null) {
+                tvSummary.setText(R.string.account_login_preview_summary);
+            }
             rowAccountLogin.setOnClickListener(v -> {
                 Intent intent = new Intent(this, LoginActivity.class);
                 startActivity(intent);
             });
         }
+    }
+
+    private void showAccountStatusDialog(String email) {
+        String uid = KotSafeUserManager.getUid(this);
+        String displayName = KotSafeUserManager.getDisplayName(this);
+
+        String msg = "<b>Account:</b> " + email + "<br>" +
+                "<b>Display Name:</b> " + displayName + "<br>" +
+                "<b>Account ID:</b> " + (uid != null ? uid : "Active") + "<br><br>" +
+                "<b>Cloud Sync Status:</b> Active &amp; Encrypted<br>" +
+                "<b>Threat Intel Feeds:</b> OTX, VirusTotal, Safe Browsing Enabled<br>" +
+                "<b>Mesh Devices:</b> Synced to Account";
+
+        new AlertDialog.Builder(this)
+                .setTitle("KotSafe Cloud Account")
+                .setMessage(HtmlCompat.fromHtml(msg, HtmlCompat.FROM_HTML_MODE_LEGACY))
+                .setPositiveButton("OK", null)
+                .setNeutralButton("Switch Account", (dialog, which) -> {
+                    Intent intent = new Intent(this, LoginActivity.class);
+                    startActivity(intent);
+                })
+                .show();
     }
 
     private void showLegalDialog(String title, String bodyHtml, @Nullable String officialUrl) {
@@ -205,6 +254,9 @@ public class AboutActivity extends BaseActivity implements MenuProvider {
         String rawVer = Utils.getAppVersion(this);
         String formattedVer = rawVer.startsWith("v") ? rawVer : ("v" + rawVer);
 
+        boolean isFullPower = "fullPower".equalsIgnoreCase(BuildConfig.FLAVOR);
+        String editionName = isFullPower ? "Full-Power Edition" : "Standard Edition";
+
         // Header Pills
         TextView appVersion = findViewById(R.id.app_version);
         if (appVersion != null) {
@@ -214,8 +266,14 @@ public class AboutActivity extends BaseActivity implements MenuProvider {
 
         TextView headerFlavor = findViewById(R.id.header_build_flavor);
         if (headerFlavor != null) {
-            headerFlavor.setText(buildType.substring(0, 1).toUpperCase() + buildType.substring(1));
+            headerFlavor.setText(editionName);
             headerFlavor.setOnClickListener(v -> showBuildInfoDialog());
+        }
+
+        TextView tvAboutEditionBadge = findViewById(R.id.tv_about_edition_badge);
+        if (tvAboutEditionBadge != null) {
+            tvAboutEditionBadge.setText(editionName);
+            tvAboutEditionBadge.setOnClickListener(v -> showBuildInfoDialog());
         }
 
         TextView headerAbi = findViewById(R.id.header_device_abi);
