@@ -16,6 +16,15 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-12-02 14:49 | Antigravity
+- **My prompt:** Fix Evidence Map congestion by giving it full width and adding interactive numbers + compact mode + click-to-exchange node spotlight.
+- **Changes:**
+  - `kotsafe-site/assets/threat-intel.css`, `threat-intel.html` (`?v=20261202h`), `assets/threat-intel-core.js`, `assets/threat-intel.js`, `tests/threat-intel.test.cjs`: Widened `.wb-map-card` to full width (`grid-column: 1 / -1`) with a 3-column Row 2 below it; added sequential `0..N` badges across nodes/dock/timeline/heatmap, `#wb-number-dock`, `0–9` keyboard selection, `setSpotlight()` + `#wb-swap-center` smooth center-exchange (`overlapCount: 0`), `#wb-compact` toggle, and `.wb-edge-badge.is-quiet` wire declutter.
+- **Result:**
+  - `threat-intel.test.cjs` (`11/11`), `dashboard.test.cjs` (`7/7`), `git diff --check`, Chromium (`mapW: 1339`, `dockCount: 9`, `swappedLeft: "50%"`, `overlapCount: 0`, `mobOv: false`): all passed.
+  - Pushed `kotsafe-site` `a7a045f`, verified Hostinger `HOST_HEAD=a7a045f`, restored `backend/.env`, ran `optimize:clear`, and verified live `HTTP 200` (`?v=20261202h`, `#wb-number-dock`).
+- **Stopped at:** Deployed and verified live on `https://kotsafe.com/threat-intel`.
+
 ### 2026-12-02 11:22 | Antigravity
 - **My prompt:** Fix missing redirection nodes on Evidence Map, add URL shortener/redirect sample support, and add suggestion/shortcut keys on Threat Intel.
 - **Changes:**

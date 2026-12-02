@@ -1,4 +1,12 @@
 # Current State
+## Update — 2 December 2026, Antigravity (Full-Width Evidence Map, Number Dock, Compact Mode & Center Spotlight Exchange — Live `a7a045f`)
+
+- De-congested the Evidence Map and added numbered interaction + center spotlight exchange (`kotsafe-site` commit `a7a045f` on `origin/main` + live on Hostinger):
+  - **Full-Width Stage & Decluttered Edges (`threat-intel.css`):** Expanded `.wb-map-card` to `grid-column: 1 / -1` (`~1339px` desktop canvas width) with `Timeline`, `Heat Map`, and `Evidence Details` arranged cleanly in a 3-column Row 2 below it; hid `.wb-edge-badge.is-quiet` labels unless selected/redirect/elevated so wires remain uncluttered.
+  - **Unified Numbering (`0`–`N`) & Number Dock (`threat-intel-core.js`, `threat-intel.js`, `threat-intel.html` `?v=20261202h`):** Assigned `center.num = 0` and sequential `obs.num` across Map badges (`.wb-num-badge`), Timeline, Heat Map, and clickable `#wb-number-dock` pills (with `0–9` keyboard quick-select).
+  - **Click-to-Exchange & Compact Toggle:** Clicking a number selects its clue across views; clicking `#wb-swap-center` (`⇄ Spotlight #N`) or double-clicking a node/dock pill glides that node smoothly into Center Spotlight (`setSpotlight()`, `(50%, 48%)`) with `0 Target` anchored left and `0` overlap; added `#wb-compact` (`Compact #` / `Detailed`) button.
+- **Verification:** `threat-intel.test.cjs` (`11/11`), `dashboard.test.cjs` (`7/7`), `git diff --check`, Chromium (`mapW: 1339`, `dockCount: 9`, `swappedLeft: "50%"`, `overlapCount: 0`, `mobOv: false`, screenshots visually verified), Hostinger `HOST_HEAD=a7a045f` + `backend/.env` restored + `optimize:clear`, and live HTTPS `200` on `/threat-intel` (`?v=20261202h`, `#wb-number-dock`).
+
 ## Update — 2 December 2026, Antigravity (Redirect Streaming, Bare Shorteners & Live Suggestion Keys — Live `aae170c`)
 
 - Fixed why redirect traces could fail or hide on the Evidence Map and added live IOC suggestions + keyboard shortcuts (`kotsafe-site` commit `aae170c` on `origin/main` + live on Hostinger):
