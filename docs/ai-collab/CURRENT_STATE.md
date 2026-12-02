@@ -1,4 +1,10 @@
 # Current State
+## Update — 2 December 2026, Antigravity (Public Threat Intel Rebrand & Map Declutter — Live `e126cd7`)
+
+- Updated user-facing OTX labels in `kotsafe-site` (`e126cd7` on `origin/main` + live on Hostinger) to **Public Threat Intel** (`Public threat intelligence` / `Public Intel`) across [threat-intel.html](file:///home/kali/Documents/kotsafe-website/kotsafe-site/threat-intel.html) (`?v=20261202d`), `assets/threat-intel-core.js`, `assets/threat-intel.js`, and `PublicThreatReportService.php`.
+- Decluttered the Evidence Map by omitting zero-hit/skipped community nodes from the visual graph unless reports are actually returned (`pulses.length > 0`) or the feed is `unavailable`.
+- Verification: `dashboard.test.cjs` (`7/7`), `threat-intel.test.cjs` (`8/8`), Laravel Threat Intel suite (`24 passed, 292 assertions`), live `HTTP 200` on `/threat-intel`, `?v=20261202d`, and `POST /api/v1/threat-intel/report`.
+
 ## Update — 2 December 2026, Antigravity (Threat Intel Redirect Tracing, Click-to-Inspect, Score Gauge & Inspector UI — Live)
 
 - Implemented and deployed `kotsafe-site` commit `62d0106` (pushed to `origin/main` and synced live to Hostinger `~/domains/kotsafe.com/public_html`):

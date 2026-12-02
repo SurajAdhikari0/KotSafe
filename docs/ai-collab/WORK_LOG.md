@@ -16,6 +16,14 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-12-02 10:25 | Antigravity
+- **My prompt:** Replace user-facing OTX branding with "Public Threat Intel" and declutter zero-hit nodes from the Evidence Map.
+- **Changes:**
+  - `kotsafe-site/threat-intel.html` (`?v=20261202d`), `assets/threat-intel-core.js`, `assets/threat-intel.js`, `backend/app/Services/PublicThreatReportService.php`: Rebranded user-facing labels to `Public Threat Intel` / `Public Intel` / `Public Report`, and updated `buildWorkbench` so zero-hit/skipped community nodes are omitted from the Evidence Map unless associations are found or unavailable.
+- **Result:**
+  - `dashboard.test.cjs` (`7/7`), `threat-intel.test.cjs` (`8/8`), Laravel Threat Intel suite (`24 passed, 292 assertions`): all passed.
+  - Committed & pushed `kotsafe-site` `e126cd7` to `origin/main`, deployed to Hostinger, verified `.env`, cleared caches, and verified live `HTTP 200` + `Public threat intelligence` response.
+
 ### 2026-12-02 10:16 | Antigravity
 - **My prompt:** Show URL redirection chains on the Evidence Map, flag malicious redirects as malicious, auto-check clicked redirect URLs in KotSafe Threat Intel, and improve scoring system and input section UI.
 - **Changes:**
