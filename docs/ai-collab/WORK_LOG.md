@@ -16,6 +16,17 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-12-02 11:04 | Antigravity
+- **My prompt:** Implement approved Threat Intelligence SOC plan (Track 1: DNS/WHOIS/SSL infrastructure context + Evidence Map pivots; Track 2: Defang/Refang IOC extractor + SIEM/EDR KQL/SPL/Elastic/Sigma/Blocklist/STIX 2.1 builder + session pivot trail).
+- **Changes:**
+  - `kotsafe-site/backend`: Updated `SSLAnalyzer.php`, `ThreatIntelController.php` (`include_infra`), `PublicThreatReportService.php` (`evaluateInfrastructure`), and `tests/Feature/PublicThreatReportTest.php`.
+  - `kotsafe-site` frontend: Updated `assets/threat-intel-core.js` (`refangText`, `defangIndicator`, `extractIocs`, `buildSocQueries`, `obs-infra-*` nodes), `assets/threat-intel.js` (`renderInfraPanel`, `renderSocQueries`, `pushSessionTrail`, `#ti-extract`, `#copy-defanged`, `#download-stix`, `#soc-case-export`), `threat-intel.html` (`?v=20261202f`), `assets/threat-intel.css`, and `tests/threat-intel.test.cjs`.
+- **Result:**
+  - `tests/threat-intel.test.cjs` (`10/10`), `tests/dashboard.test.cjs` (`7/7`), Laravel Threat Intel suite (`25 passed, 301 assertions`), `git diff --check`: all passed.
+  - Headless Chromium verified `Extract IOCs`, `#infra-panel`, SIEM tabs, clickable IP pivot -> 2-step `#pivot-trail`, `0` errors, and `0` mobile overflow.
+  - Committed & pushed `kotsafe-site` `6d54eb8` to `origin/main`; confirmed Hostinger `FINAL_HEAD=6d54eb8`, restored `backend/.env` (`chmod 600`), ran `php backend/artisan optimize:clear`, and verified live `HTTP 200` on `/threat-intel`, `/assets/threat-intel-core.js?v=20261202f`, and `POST /api/v1/threat-intel/report` (`include_infra: true` -> `dns.google`).
+- **Stopped at:** Deployed and verified live in production on `kotsafe.com`.
+
 ### 2026-12-02 10:37 | Antigravity
 - **My prompt:** Upgrade the Threat Intelligence page (`threat-intel.html` and `assets/threat-intel.css`) to a premium, colourful visual design (first step before site-wide rollout).
 - **Changes:**

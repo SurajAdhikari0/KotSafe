@@ -1,4 +1,23 @@
 # Current State
+## Update — 2 December 2026, Antigravity (SOC Threat Intel Track 1 + Track 2 — Live `6d54eb8`)
+
+- Implemented, committed, pushed (`kotsafe-site` commit `6d54eb8` on `origin/main`), and deployed live to `https://kotsafe.com/threat-intel`:
+  - **Track 1 — Live Infrastructure Telemetry & Map Pivots:**
+    - `backend/app/Services/Security/Providers/SSLAnalyzer.php`: Added `subject_cn`, `valid_from`, `san_count`, `expired`, `domain_mismatch`, `self_signed` metadata fields.
+    - `backend/app/Http/Controllers/ThreatIntelController.php`: Validated opt-in `'include_infra' => 'sometimes|boolean'` (default `false` for strict API/offline test isolation) on `publicReport()`.
+    - `backend/app/Services/PublicThreatReportService.php`: Added `evaluateInfrastructure()` (15-min cached per indicator) combining `DNSAnalyzer` (A/NS/MX + SPF/DMARC TXT), `IpIntelligenceService` + active `ThreatIndicator` check on primary public resolved IP, `WhoisAnalyzer` RDAP domain age (`< 14d` / `< 30d` flagging), and `SSLAnalyzer` cert health; emits `report.infrastructure`, `sources[]` entry, `scoreBreakdown` entry, and safe escalation (`suspicious` on young/dynamic-DNS/invalid TLS, `malicious` if resolved IP hits an active high-confidence KotSafe record).
+    - `assets/threat-intel-core.js`, `threat-intel.js`, `threat-intel.html` (`?v=20261202f`), `assets/threat-intel.css`: Added `#include-infra` toggle, `#infra-panel` 3-column telemetry cards with clickable resolved-IP auto-inspect pills, and Evidence Map `obs-infra-ip` / `obs-infra-whois` / `obs-infra-ssl` / `obs-infra-rdns` nodes + `Infrastructure` filter pill.
+  - **Track 2 — SOC Analyst Workflow Toolkit:**
+    - `assets/threat-intel-core.js`: Added `refangText()`, `defangIndicator()`, `extractIocs()` (handles defanged `hxxps://`, `[.]`, `[:]`, `[at]`, extracts URLs/SHA256/MD5/public IPv4/IPv6/domains up to 10 lines while ignoring private RFC1918 noise), and `buildSocQueries()` generating **Sentinel KQL**, **Splunk SPL**, **Elastic KQL**, **Sigma YAML**, **Blocklist**, and **STIX 2.1** JSON bundles.
+    - `threat-intel.html`, `threat-intel.js`, `threat-intel.css`: Added `Extract IOCs` (`#ti-extract`), `Copy defanged` (`#copy-defanged`), `STIX 2.1` export (`#download-stix`), tabbed `#soc-queries` panel, and in-memory session `#pivot-trail` with `Export session case (.md)` (`#soc-case-export`).
+- **Verification:**
+  - `node --check` (`threat-intel-core.js`, `threat-intel.js`) & `git diff --check`: passed.
+  - `node tests/threat-intel.test.cjs`: `10/10` passed; `node tests/dashboard.test.cjs`: `7/7` passed.
+  - Laravel Threat Intel suite: `25 passed (301 assertions)` (including `test_infrastructure_enrichment_flags_young_domain_and_resolved_malicious_ip`).
+  - Headless Chromium (`1440x960` + `390x844`): verified defanged log extraction, `#infra-panel`, Splunk tab switch, clickable IP auto-pivot into 2-step `#pivot-trail`, `0` JS errors, `0` mobile overflow, and visually inspected screenshots.
+  - Hostinger live deploy: `FINAL_HEAD=6d54eb8`, `backend/.env` restored (`chmod 600`, `1772` bytes), `php backend/artisan optimize:clear` DONE, and live HTTPS verified (`GET /threat-intel` -> `200` with `?v=20261202f` & `#soc-queries`, `GET /assets/threat-intel-core.js?v=20261202f` -> `200`, `POST /api/v1/threat-intel/report` with `include_infra: true` on `8.8.8.8` -> `200` returning `"infrastructure"` + `dns.google` PTR).
+- **Next:** Ready to upgrade the rest of `kotsafe-site` (`style.css`, `index.html`, `pricing.html`, `dashboard.css`) upon user request.
+
 ## Update — 2 December 2026, Antigravity (Threat Intel Premium & Colourful UI Upgrade — Live `efb2bc4`)
 
 - Upgraded, committed, pushed (`kotsafe-site` commit `efb2bc4` on `origin/main`), and deployed live to `https://kotsafe.com/threat-intel` (`?v=20261202e`):
