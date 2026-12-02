@@ -1,4 +1,13 @@
 # Current State
+## Update — 2 December 2026, Antigravity (Responsive 3-Zone Navbar Fix — Live on `kotsafe.com`)
+
+- Fixed navbar congestion and tablet breakpoint gap across `kotsafe-site` (`dd98c1b`, pushed to `origin/main` and deployed live to Hostinger):
+  - `assets/style.css`: Separated header into 3 balanced zones (`Brand` left, centered `header nav` pills via `margin: 0 auto`, right utility icons/CTAs aligned at `38px` height), unified mobile/tablet drawer breakpoint at `<= 1120px` (fixing the `1001px–1160px` missing-menu gap), turned `header nav.open` into a 2-column tablet / 1-column mobile card drawer, removed `.hero` horizontal padding override (`padding-top`/`padding-bottom`) so hero aligns cleanly with the brand logo, and tucked `.btn.s` / `#home-account` out of the `<= 520px` bar.
+  - `assets/site.js`: Added `Escape` and outside-click close handlers for mobile nav drawer plus automatic `Account`/`Sign In` link injection (`.mobile-nav-extra`) inside the drawer.
+  - `index.html`, `pricing.html`, `profile.html`: Aligned `#home-account` inline styles and bumped stylesheet cache-bust `?v=20261202b`.
+- Hostinger: Confirmed `dd98c1b`, restored `backend/.env` (`chmod 600`) from `~/domains/kotsafe.com/kotsafe_backend.env`, and verified live `HTTP 200` on `/`, `/assets/style.css?v=20261202b`, and `POST /api/v1/threat-intel/report`.
+- Browser verification (`1920`, `1280`, `1024`, `390`): `0` overflow, `0` header wrapping, `1024px` shows hamburger `#mb`, visually inspected `1280px` & `390px` open drawer screenshots; `dashboard.test.cjs` (7/7) and `threat-intel.test.cjs` (7/7) passed.
+
 ## Update — 2 December 2026, Antigravity (Full-Site Responsive Width & Pricing Contrast Fix — Deployed Live)
 
 - Committed and pushed `kotsafe-site` commit `da00cbe` to `origin/main`, synced Hostinger (`~/domains/kotsafe.com/public_html`) at `da00cbe`, restored `backend/.env` from `~/domains/kotsafe.com/kotsafe_backend.env` (`chmod 600`), and ran `php backend/artisan optimize:clear`:

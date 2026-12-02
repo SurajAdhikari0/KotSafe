@@ -16,6 +16,18 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-12-02 09:59 | Antigravity
+- **My prompt:** Improve the website navbar (congested spacing and non-responsive tablet/mobile behavior).
+- **Changes:**
+  - `kotsafe-site/assets/style.css`: Separated header into 3 zones (`Brand` left, centered `header nav` pills, uniform `38px` right utility/CTA controls), unified `@media (max-width: 1120px)` mobile/tablet drawer breakpoint (eliminating the `1001px–1160px` missing-menu gap), styled `header nav.open` as a 2-col tablet / 1-col mobile card drawer, changed `.hero` shorthand `padding` to `padding-top`/`padding-bottom` so left edge aligns with `.brand`, and decluttered `<= 520px` mobile header.
+  - `kotsafe-site/assets/site.js`: Added Escape/outside-click drawer closing and injected hidden secondary account CTA (`.mobile-nav-extra`) into the mobile drawer.
+  - `kotsafe-site/index.html`, `pricing.html`, `profile.html`: Fixed `#home-account` vertical alignment + `<= 520px` hiding and bumped `?v=20261202b`.
+- **Result:**
+  - `node --check assets/site.js`, `tests/dashboard.test.cjs` (7/7), `tests/threat-intel.test.cjs` (7/7), `git diff --check`: all passed.
+  - Chromium verification (`1920x900`, `1280x800`, `1024x768`, `390x844` + open drawer): `overflow: false`, `wrapped: false`, clean alignment and open drawer verified visually.
+  - Committed & pushed `kotsafe-site` `dd98c1b` to `origin/main`; confirmed Hostinger `dd98c1b`, restored `backend/.env` (`chmod 600`), synced assets, verified live `HTTP/2 200` on `/`, `/assets/style.css?v=20261202b`, and `POST /api/v1/threat-intel/report`.
+- **Stopped at:** Navbar redesign verified and live in production.
+
 ### 2026-12-02 09:29 | Antigravity
 - **My prompt:** Check why all content on the website is centralized and apply the best layout fix across the site.
 - **Changes:**
