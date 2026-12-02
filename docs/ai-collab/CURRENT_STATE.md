@@ -1,4 +1,18 @@
 # Current State
+## Update — 2 December 2026, Antigravity (Threat Intel Premium & Colourful UI Upgrade — Live `efb2bc4`)
+
+- Upgraded, committed, pushed (`kotsafe-site` commit `efb2bc4` on `origin/main`), and deployed live to `https://kotsafe.com/threat-intel` (`?v=20261202e`):
+  - **Tokens, Aurora & Glassmorphism:** Added layered cobalt (`#5b8cff`/`#2563eb`), emerald/mint (`#22e6c3`/`#0d8a78`), violet (`#b074ff`/`#7c3aed`), cyan, amber, and rose tokens (`--grad-prism`, `--grad-cta`), ambient aurora mesh + micro-grid backdrop, and frosted `backdrop-filter` sticky header with gradient bottom hairline.
+  - **Hero & `#inspector`:** Added pulsing `PUBLIC THREAT INTELLIGENCE` pill, animated multi-stop gradient heading, dot-coded hero chips, uniquely tinted capability cards with inline SVG icon badges (`4+ Live Feeds`, `Zero Uploads`, `Visual Triage`), gradient `.search-panel` top ribbon, chromatic `.type-chip` dots, `:has(input:checked)` option-card highlights, and luminous CTA button.
+  - **Scoring, Evidence Map & Coverage:** Added SVG linear-gradient definitions (`#ring-grad-bad`/`warn`/`good`/`neutral`) with glow halos on `#score-ring-arc`, verdict-tinted panel headers, gradient `.score-tile`s, multi-colored Evidence Map ambient backdrop & node halos, light/dark high-contrast `--purple`, color-themed Coverage & Verdict cards, and sleek mobile header wrapping (`<= 560px`).
+- Verification:
+  - `node tests/threat-intel.test.cjs`: `8/8` passed.
+  - `node tests/dashboard.test.cjs`: `7/7` passed.
+  - `git diff --check`: passed.
+  - Headless Chromium (`1440x960` Dark/Light mocked report + `390x844` Light mobile): `0` errors, `0` overflow across all viewports/themes; screenshots inspected visually.
+  - Hostinger production deploy: `FINAL_HEAD=efb2bc4`, `backend/.env` restored (`chmod 600`, `1772` bytes), `php backend/artisan optimize:clear` DONE, live HTTPS `200` on `/threat-intel` (`threat-intel.css?v=20261202e`, `ring-grad-bad`), `/assets/threat-intel.css?v=20261202e` (`--grad-prism`), and `POST /api/v1/threat-intel/report` (`200`).
+- **Next:** Ready to upgrade the rest of `kotsafe-site` (`style.css`, `index.html`, `pricing.html`, `dashboard.css`) upon user request.
+
 ## Update — 2 December 2026, Antigravity (Public Threat Intel Rebrand & Map Declutter — Live `e126cd7`)
 
 - Updated user-facing OTX labels in `kotsafe-site` (`e126cd7` on `origin/main` + live on Hostinger) to **Public Threat Intel** (`Public threat intelligence` / `Public Intel`) across [threat-intel.html](file:///home/kali/Documents/kotsafe-website/kotsafe-site/threat-intel.html) (`?v=20261202d`), `assets/threat-intel-core.js`, `assets/threat-intel.js`, and `PublicThreatReportService.php`.

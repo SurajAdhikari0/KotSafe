@@ -16,6 +16,17 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-12-02 10:37 | Antigravity
+- **My prompt:** Upgrade the Threat Intelligence page (`threat-intel.html` and `assets/threat-intel.css`) to a premium, colourful visual design (first step before site-wide rollout).
+- **Changes:**
+  - `kotsafe-site/threat-intel.html` (`?v=20261202e`): Added capability card SVG icons (`.stat-icon`), SVG `<defs>` ring gradients (`#ring-grad-bad`, `#ring-grad-warn`, `#ring-grad-good`, `#ring-grad-neutral`), and bumped cache-bust query parameters.
+  - `kotsafe-site/assets/threat-intel.css`: Rebuilt visual layer around a multi-accent cobalt/mint-teal/violet/amber/rose token system for dark and light themes (`--grad-prism`, `--grad-cta`), layered aurora mesh + grid backdrop, frosted glass header/cards, chromatic capability cards, `:has(input:checked)` option-card highlights, verdict-tinted report cards, gradient score breakdown tiles, prism-lit Evidence Map canvas, high-contrast `--purple`, color-coded Coverage/Verdict cards, and compact 2-row mobile header layout.
+- **Result:**
+  - `node tests/threat-intel.test.cjs` (`8/8` passed), `node tests/dashboard.test.cjs` (`7/7` passed), `git diff --check` (passed).
+  - Headless Chromium (`1440x960` Dark + Light + mocked malicious redirect report, plus `390x844` mobile): `0` JS/page errors, `0` horizontal overflow, screenshots visually verified.
+  - Committed & pushed `kotsafe-site` `efb2bc4` to `origin/main`; confirmed Hostinger `FINAL_HEAD=efb2bc4`, restored `backend/.env` (`chmod 600`), ran `php backend/artisan optimize:clear`, and verified live `HTTP 200` on `/threat-intel`, `/assets/threat-intel.css?v=20261202e`, and `POST /api/v1/threat-intel/report`.
+- **Stopped at:** Live in production on `kotsafe.com`; ready to upgrade the remaining site pages if requested.
+
 ### 2026-12-02 10:25 | Antigravity
 - **My prompt:** Replace user-facing OTX branding with "Public Threat Intel" and declutter zero-hit nodes from the Evidence Map.
 - **Changes:**
