@@ -16,6 +16,33 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-12-02 09:29 | Antigravity
+- **My prompt:** Check why all content on the website is centralized and apply the best layout fix across the site.
+- **Changes:**
+  - `kotsafe-site/assets/style.css`, `index.html`, `dashboard.html`, `assets/dashboard.css`, `pricing.html`, `profile.html`, `login.html`, `threat-investigation.html`: Widened site containers from `1140px`/`1280px` to `1520px` (`1760px` on dashboard layout), removed artificial `62ch`–`70ch` paragraph caps on cards/panels, fixed `pricing.html` light-theme card contrast (`--ks-card-bg: var(--card)` / `--ks-border: var(--line)`), and eliminated `390px` mobile header overflow (`overflow-x: clip` + compact `@media(max-width:480px)` header rules).
+- **Result:**
+  - `node tests/dashboard.test.cjs`: `7/7` passed.
+  - `node tests/threat-intel.test.cjs`: `7/7` passed.
+  - `git diff --check`: passed.
+  - Headless Chromium (`1920x1080` + `390x844`) on `index.html`, `pricing.html`, `threat-intel.html`: `overflow: false` desktop & `mobileOverflow: false`, container widths `1520px` / `1560px`, light-theme card contrast verified clean.
+- **Stopped at:** Committed & pushed `kotsafe-site` `da00cbe` to `origin/main`; Hostinger deployed at `da00cbe` with `backend/.env` restored (`chmod 600`), `optimize:clear` complete, and live HTTPS 200 + API verified on `kotsafe.com`.
+- **Next:** Ready for user review (hard refresh Ctrl+Shift+R on desktop/mobile).
+
+### 2026-12-01 21:26 | Antigravity
+- **My prompt:** Fix Threat Intelligence centered/narrow left-aligned layout and improve Evidence Map design and features.
+- **Changes:**
+  - `kotsafe-site/threat-intel.html` (`?v=20261201e`): Wrapped header/footer in `.header-inner`/`.footer-inner`, paired `.hero` + `#inspector` inside `.hero-stage` with `.hero-highlights` capability cards, polished copy, and added Evidence Map controls (`All`/`Signals`/`Context` filters, `-`/`100%`/`+` zoom, `Expand`, `Reset`), `.wb-legend`, `#wb-detail-strength`, and `#wb-pivot`.
+  - `kotsafe-site/assets/threat-intel.css`: Full-width sticky `.site-header` & `footer`, `1560px` `.page` workspace, 2-column `.hero-stage`, unconstrained copy widths, and upgraded Evidence Map SVG/node/edge-badge/pin-tag/legend styling + responsive breakpoints.
+  - `kotsafe-site/assets/threat-intel-core.js`: Added verdict-aware `center` metadata (`tone`, `verdictLabel`, `summary`, `limit`), `relationLabel`, `edgeStyle`, and URL hostname `pivotValue` in `buildWorkbench()`.
+  - `kotsafe-site/assets/threat-intel.js`: Implemented pixel-accurate SVG `viewBox` connectors with endpoint dots, Bezier curve midpoint `.wb-edge-badge` positioning, clickable center IOC details, synced `Pinned` indicators across Map/Timeline/Heat Map, filter/zoom/expand/pivot handlers, and `ResizeObserver`.
+  - `kotsafe-site/tests/threat-intel.test.cjs`: Added assertions for `center.verdict`/`tone`, `relationLabel`, and `edgeStyle`.
+- **Result:**
+  - `node --check`: passed (`threat-intel-core.js`, `threat-intel.js`).
+  - `node tests/threat-intel.test.cjs`: `7/7` passed.
+  - `git diff --check`: passed.
+  - Headless Chromium verification (`1920x1080` + `390x844`, mocked report): 0 console/page errors, zero horizontal overflow, 2-column desktop hero + inspector verified, interactive center click / pin sync / filter / zoom / expand verified.
+- **Stopped at:** Local `kotsafe-site` implementation verified; ready for git commit/push and Hostinger deploy upon user confirmation.
+
 ### 2026-11-30 13:35 | Antigravity
 - **My prompt:** Update formal research paper authors to include Suraj Adhikari and Barun Gautam with official LinkedIn profile URLs, recompile official IEEE PDF, and refresh patent claims documentation.
 - **Changes:**

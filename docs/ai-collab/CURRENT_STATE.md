@@ -1,4 +1,27 @@
 # Current State
+## Update — 2 December 2026, Antigravity (Full-Site Responsive Width & Pricing Contrast Fix — Deployed Live)
+
+- Committed and pushed `kotsafe-site` commit `da00cbe` to `origin/main`, synced Hostinger (`~/domains/kotsafe.com/public_html`) at `da00cbe`, restored `backend/.env` from `~/domains/kotsafe.com/kotsafe_backend.env` (`chmod 600`), and ran `php backend/artisan optimize:clear`:
+  - `assets/style.css`: Widened `.w` and `header .w` from `1140px`/`1280px` to `1520px` with responsive padding `clamp(16px,3vw,44px)`, relaxed `p` width (`max-width: none`; `.prose p` `85ch`; `.lead` `78ch`), aligned `.shots` padding to `1440px`, set `overflow-x: clip` on `html`/`body`, and added compact `@media (max-width: 480px)` header spacing so mobile viewports have zero overflow.
+  - `assets/dashboard.css` & `dashboard.html` (`?v=20261202a`): Widened `.account-layout` to `1760px`, `.setup-panel` to `1180px`, and removed `70ch` cap on `.account-dashboard p`.
+  - `pricing.html`: Widened `.pricing-hero` (`1180px`), `.pricing-subtitle` (`820px`), `.pricing-grid` (`1520px`), `.table-section` (`1520px`), `.faq-wrap` (`1280px`), and fixed light/dark card contrast by binding `--ks-card-bg: var(--card)`, `--ks-border: var(--line)`, and `.billing-switch`/`.billing-btn.active` to theme CSS variables.
+  - `profile.html` (`?v=20261202a`), `index.html` (`?v=20261202a`), `login.html`, `threat-investigation.html`: Aligned header/content containers to `1520px`.
+- Verification:
+  - `tests/dashboard.test.cjs` (7/7), `tests/threat-intel.test.cjs` (7/7), `git diff --check`: all passed.
+  - Headless Chromium check (`1920x1080` + `390x844`) across `index.html`, `pricing.html`, `threat-intel.html`: `0` desktop and `0` mobile overflow (`1520px`/`1560px` container width), and verified fixed light-mode contrast on `pricing.html`.
+  - Live `https://kotsafe.com` verification: HTTP 200 on `/`, `/pricing`, `/threat-intel`, `/dashboard`, `/profile`, `/assets/style.css?v=20261202a`, `/assets/dashboard.css?v=20261202a`, `/assets/threat-intel.css?v=20261201e`, `/assets/threat-intel.js?v=20261201e`; verified live `1520px`/`1560px` CSS + `ks-card-bg: var(--card)` and `POST /api/v1/threat-intel/report` (`2.56.190.2` -> `NordVPN`). (`php backend/artisan security:otx-check` confirmed `auth_mode: authenticated_member`; upstream OTX ping timed out at 6s on CLI check.)
+
+## Update — 1 December 2026, Antigravity (Threat Intel Full-Width Layout & Evidence Map Upgrade)
+
+- Redesigned `/home/kali/Documents/kotsafe-website/kotsafe-site/threat-intel.html` (`?v=20261201e`), `assets/threat-intel.css`, `assets/threat-intel-core.js`, and `assets/threat-intel.js` (uncommitted local changes; not yet pushed/deployed to Hostinger):
+  - **Full-width layout & balanced above-the-fold composition:** Converted `.site-header` and `footer` to full-bleed 100% bars with `.header-inner`/`.footer-inner`, widened `.page` to `1560px`, paired `.hero` (with 3 `.hero-highlights` capability cards) beside `#inspector` in `.hero-stage` (`>= 1080px`), and removed narrow `max-width` caps on `.hero-copy`, `.report-summary`, and `.faq h2` so text fills its column cleanly.
+  - **Upgraded Interactive Evidence Map (`#wb-map`):** Verdict-colored clickable center IOC node (`center.tone`, `center.verdictLabel`, `center.summary`), pixel-accurate SVG Bezier connectors with `marker-end` dots, `edgeStyle` (`solid` / `dashed` / `dotted`), curve midpoint `.wb-edge-badge` relation pills, dynamic vertical canvas height (`baseHeight`), filter pills (`All`, `Signals`, `Context`), zoom (`-`, `100%`, `+`), `Expand`/`Collapse` wide mode, `Reset`, synced `Pinned` tags across Map/Timeline/Heat Map, URL hostname pivot button (`#wb-pivot`), and color-coded legend.
+- Verification:
+  - `node --check` on `threat-intel-core.js` and `threat-intel.js`: passed.
+  - `node tests/threat-intel.test.cjs`: 7/7 passed.
+  - `git diff --check`: passed.
+  - Headless Chromium Playwright check (`1920x1080` light + dark + `390x844` mobile with mocked `/api/v1/threat-intel/report`): 0 console/page errors, `overflowDesktop: false`, `overflowMobile: false`, header `1920px`, 2-column `.hero-stage`, center click, pin badge sync, `signals` filter, zoom (`115%`), and `Expand` (`is-wide`) all verified.
+
 ## Update — 28 November 2026, Antigravity (Unified Cross-Platform 2FA & Dashboard Polish)
 
 - Implemented **Unified Cross-Platform 2FA** (Web + Android App + Desktop) backed by Laravel `TotpService`:
