@@ -1,4 +1,12 @@
 # Current State
+## Update — 2 December 2026, Antigravity (Redirect Streaming, Bare Shorteners & Live Suggestion Keys — Live `aae170c`)
+
+- Fixed why redirect traces could fail or hide on the Evidence Map and added live IOC suggestions + keyboard shortcuts (`kotsafe-site` commit `aae170c` on `origin/main` + live on Hostinger):
+  - **`SafeHttpClient::traceRedirects()` (`stream => true`):** Replaced the 64 KB `Body cap` abort exception (which previously turned > 64 KB landing pages like `www.google.com` into false `TIMEOUT` hops) with bounded 64 KB PSR-7 stream reading so `301`/`302`/final hops finish cleanly; bumped cache key prefix to `ti:redir:v2:`.
+  - **Bare Shorteners & URLs (`IndicatorNormalizer`, `PublicThreatReportService`, `threat-intel.js`):** Scheme-less `host/path` inputs like `bit.ly/3xDemo` or `tinyurl.com/abc` now normalize to `https://` and trace HTTP/Meta/JS redirects automatically instead of failing validation or running hostname-only.
+  - **Live Suggestions (`#ti-suggestions`), Shortcuts & Redirect Pill (`threat-intel-core.js`, `threat-intel.js`, `threat-intel.html` `?v=20261202g`, `threat-intel.css`):** Added `buildSuggestions()` with `↑`/`↓`/`Enter`/`Esc`, `/` to focus, `Alt+E` extract, `Alt+1`–`7` sample shortcuts, a dedicated `Redirect` sample pill (`http://google.com`), clearer `Redirects (...)` / `Final (...)` map edge badges, and solid redirect connector lines.
+- **Verification:** `threat-intel.test.cjs` (`11/11`), `dashboard.test.cjs` (`7/7`), Laravel Threat Intel suite (`25 passed, 304 assertions`), `git diff --check`, Chromium (`sug_dropdown_fixed.png` + `ArrowDown`/`Enter` shortener trace with `redirNodes: 2`, `0` errors), and live Hostinger (`aae170c`, `backend/.env` restored, `optimize:clear`, live `HTTP 200` on `/threat-intel`, `http://google.com` multi-hop redirect without timeout, and `bit.ly/3xDemo` `url_with_redirects`).
+
 ## Update — 2 December 2026, Antigravity (SOC Threat Intel Track 1 + Track 2 — Live `6d54eb8`)
 
 - Implemented, committed, pushed (`kotsafe-site` commit `6d54eb8` on `origin/main`), and deployed live to `https://kotsafe.com/threat-intel`:

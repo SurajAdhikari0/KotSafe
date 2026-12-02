@@ -16,6 +16,16 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-12-02 11:22 | Antigravity
+- **My prompt:** Fix missing redirection nodes on Evidence Map, add URL shortener/redirect sample support, and add suggestion/shortcut keys on Threat Intel.
+- **Changes:**
+  - `kotsafe-site/backend/app/Services/SafeHttpClient.php`, `IndicatorNormalizer.php`, `PublicThreatReportService.php`, `PublicThreatReportTest.php`: Switched `traceRedirects()` to bounded 64 KB `stream => true` reads (removing the 64 KB `Body cap` `TIMEOUT` failure), supported scheme-less shorteners/URLs (`bit.ly/demo`), and updated `ti:redir:v2:` cache prefix.
+  - `kotsafe-site/assets/threat-intel-core.js`, `threat-intel.js`, `threat-intel.css`, `threat-intel.html` (`?v=20261202g`), `tests/threat-intel.test.cjs`: Added `isUrlLike`/`isShortenerHost`/`buildSuggestions`, live `#ti-suggestions` dropdown (`↑`/`↓`/`Enter`/`Esc`), `/` focus + `Alt+E` + `Alt+1–7` shortcuts, `Redirect` sample chip, and clearer `Redirects (...)` / `Final (...)` solid Evidence Map edges.
+- **Result:**
+  - `threat-intel.test.cjs` (`11/11`), `dashboard.test.cjs` (`7/7`), Laravel suite (`25 passed, 304 assertions`), `git diff --check`, and Chromium verification (`sugHidden: false`, `redirNodes: 2`, `0` errors): all passed.
+  - Pushed `kotsafe-site` `aae170c` to `origin/main`, confirmed Hostinger `CURRENT_HEAD=aae170c`, restored `backend/.env` (`chmod 600`), ran `php backend/artisan optimize:clear`, and verified live `HTTP 200` on `/threat-intel`, multi-hop `http://google.com` trace (no timeout), and bare shortener `bit.ly/3xDemo` trace (`submittedAs: "url"`).
+- **Stopped at:** Verified live in production on `https://kotsafe.com/threat-intel`.
+
 ### 2026-12-02 11:04 | Antigravity
 - **My prompt:** Implement approved Threat Intelligence SOC plan (Track 1: DNS/WHOIS/SSL infrastructure context + Evidence Map pivots; Track 2: Defang/Refang IOC extractor + SIEM/EDR KQL/SPL/Elastic/Sigma/Blocklist/STIX 2.1 builder + session pivot trail).
 - **Changes:**
