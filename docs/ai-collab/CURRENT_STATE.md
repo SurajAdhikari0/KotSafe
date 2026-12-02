@@ -1,4 +1,16 @@
 # Current State
+## Update — 2 December 2026, Antigravity (Threat Intel Redirect Tracing, Click-to-Inspect, Score Gauge & Inspector UI — Live)
+
+- Implemented and deployed `kotsafe-site` commit `62d0106` (pushed to `origin/main` and synced live to Hostinger `~/domains/kotsafe.com/public_html`):
+  - **Backend (`PublicThreatReportService.php`, `ThreatIntelController.php`):** Added `evaluateRedirectChain()` using SSRF-safe `SafeHttpClient::traceRedirects()` with KotSafe `ThreatIndicator`, `TrustedDomain`, `IpIntelligenceService`, Punycode/raw-IP evaluation, and structured `scoreBreakdown`; `publicReport()` supports `include_redirects` (opt-in boolean, preserving existing strict no-egress API tests) and escalates URL report verdicts to `malicious` whenever any traced redirect hop is malicious.
+  - **Evidence Map & Redirect Chain (`threat-intel-core.js`, `threat-intel.js`, `threat-intel.css`):** Projects HTTP/Meta/JS redirect hops (`obs-redir-0`, `obs-redir-1`, ...) chained sequentially via `parentId` (`Center -> Hop 1 -> Hop 2 ...`), marks malicious hops red/elevated, adds `Redirects` filter pill, and makes redirect hop URLs clickable both on map nodes (`.wb-hop-url`) and in Evidence by Source (`.redir-url-btn`) to trigger automatic KotSafe inspection (`triggerAutoInspectUrl`).
+  - **Scoring & Input Console (`threat-intel.html` `?v=20261202c`, `threat-intel.css`, `threat-intel.js`):** Added circular SVG radial score gauge (`#score-ring-arc`), per-source score contributor tiles (`#score-breakdown`), 5 metric cards (`#confidence-bar`, `#severity`, `#scope-value`, etc.), and an upgraded `#inspector` console with supported-type highlight chips, `0 / 10` counter, `Ctrl+Enter` submit, and `Public OTX` / `Trace HTTP redirects` option cards.
+- Verification:
+  - `node --check` (`threat-intel-core.js`, `threat-intel.js`): passed.
+  - `tests/dashboard.test.cjs` (`7/7`), `tests/threat-intel.test.cjs` (`8/8`): passed.
+  - Laravel Threat Intel suite (`PublicThreatReportTest`, `IpAndVpnIntelligenceTest`, `ThreatIntelScenarioTest`, `ThreatAccuracyBaselineTest`, `ThreatIntelLookupContractTest`): `24 passed (292 assertions)` including `test_malicious_redirect_hop_escalates_url_verdict_to_malicious`.
+  - Chromium (`1440x960` + `390x844`): verified input chips, score gauge `90`, redirect filter, click-to-inspect `.wb-hop-url` -> `evil-drop.example`, zero errors/overflow; live `https://kotsafe.com/threat-intel` (`200`), CSS (`200`), and `POST /api/v1/threat-intel/report` with `include_redirects: true` verified.
+
 ## Update — 2 December 2026, Antigravity (Responsive 3-Zone Navbar Fix — Live on `kotsafe.com`)
 
 - Fixed navbar congestion and tablet breakpoint gap across `kotsafe-site` (`dd98c1b`, pushed to `origin/main` and deployed live to Hostinger):

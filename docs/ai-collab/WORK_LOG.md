@@ -16,6 +16,17 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-12-02 10:16 | Antigravity
+- **My prompt:** Show URL redirection chains on the Evidence Map, flag malicious redirects as malicious, auto-check clicked redirect URLs in KotSafe Threat Intel, and improve scoring system and input section UI.
+- **Changes:**
+  - `kotsafe-site/backend/app/Services/PublicThreatReportService.php`, `ThreatIntelController.php`, `tests/Feature/PublicThreatReportTest.php`: Added `evaluateRedirectChain()` backed by `SafeHttpClient::traceRedirects()` + `IpIntelligenceService` + `ThreatIndicator`/`TrustedDomain`, exposed `redirectChain` & `scoreBreakdown`, escalated report verdict to `malicious` on any malicious redirect hop, and gated `include_redirects` opt-in in `publicReport()`.
+  - `kotsafe-site/assets/threat-intel-core.js`, `threat-intel.js`, `threat-intel.css`, `threat-intel.html` (`?v=20261202c`), `tests/threat-intel.test.cjs`: Rendered chained redirect hop nodes (`parentId`) in Evidence Map, added clickable hop URLs (`.wb-hop-url` / `.redir-url-btn`) to auto-run KotSafe lookup, added `Redirects` filter, circular SVG score gauge (`#score-ring-arc`) + factor breakdown tiles (`#score-breakdown`) + 5 metric cards, and upgraded `#inspector` input console (`Ctrl+Enter`, `0 / 10` counter, type chips, option cards).
+- **Result:**
+  - `tests/dashboard.test.cjs` (`7/7`), `tests/threat-intel.test.cjs` (`8/8`), `PublicThreatReportTest` + Threat Intel Laravel suite (`24 passed, 292 assertions`), `git diff --check`: all passed.
+  - Headless Chromium (`1440x960`, `390x844`): verified input console, gauge `90`, redirect map chain, click-to-inspect `evil-drop.example`, zero errors/overflow.
+  - Committed & pushed `kotsafe-site` `62d0106` to `origin/main`, deployed to Hostinger, cleared Laravel cache, and verified live `HTTP 200` + `redirectChain` response on `https://kotsafe.com/api/v1/threat-intel/report`.
+- **Stopped at:** Deployed and verified live on `kotsafe.com`.
+
 ### 2026-12-02 09:59 | Antigravity
 - **My prompt:** Improve the website navbar (congested spacing and non-responsive tablet/mobile behavior).
 - **Changes:**
