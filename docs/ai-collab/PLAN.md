@@ -56,3 +56,14 @@ Plan: docs/ai-collab/ENGINEERING_IMPLEMENTATION_PLAN_2026-11-19.md. Deep local s
 
 Create "Display" settings under SettingsActivity with customizable toggles for homepage posture pills, workbench quick tools, P2P card, and bottom navigation P2P tab. Layout must adapt responsively without empty gaps when items are hidden, scale bottom nav across 4 items when P2P is disabled, and remain 100% pixel-identical when all items are enabled.
 
+## 2026-12-03 11:12 IST | Codex | T039 approved scope
+
+Add a dedicated ChatGPT page under AI & Autonomous, searchable settings entry, 15 independent access categories, confirmed select-all of current categories and reset. Keep connection unavailable until real OAuth/MCP exists; store choices separately from in-app AI; no new network service, remote execution or deployment.
+
+## 2026-12-03 11:24 IST | Codex | T040 approved implementation
+
+Use official Python MCP SDK as an OAuth resource server with configured external authorization provider and pinned JWKS. Add durable per-owner device enrollment/permissions/command operations, Android foreground agent with encrypted credentials, per-action local access checks and local approval for mutations, bounded tools, security tests, deployment and pilot load-test instructions. Do not deploy. Existing local AI API collects broader context, so connector analysis must use an isolated bounded local summary rather than claim independent model inference.
+
+## 2026-12-03 19:42 IST | Codex | T040 continuation: bounded exit measurements and recommendations
+
+Continue the user-approved server/device scope. Add a fixed-endpoint, payload/time-bounded active-route probe through the existing SOCKS client, explicit local approval and per-device cooldown, per-account cached measurements and deterministic fresh-data ranking. Never silently switch routes, fetch arbitrary destinations, reuse fabricated speed fallbacks, or test live user networks during development. Run local ranking/protocol tests and limited Android compilation; keep deployment external.

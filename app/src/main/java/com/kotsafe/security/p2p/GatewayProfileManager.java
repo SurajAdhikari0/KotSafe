@@ -50,7 +50,8 @@ public class GatewayProfileManager {
 
     public static List<GatewayProfile> getProfiles(Context context) {
         List<GatewayProfile> list = new ArrayList<>();
-        if (context == null) return list;
+        if (context == null)
+            return list;
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         String raw = prefs.getString(PREF_KEY_PROFILES, "[]");
         try {
@@ -61,14 +62,17 @@ public class GatewayProfileManager {
                     list.add(p);
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
 
-        // If list is empty but current pairing bundle exists in prefs, migrate it into a default profile
+        // If list is empty but current pairing bundle exists in prefs, migrate it into
+        // a default profile
         if (list.isEmpty()) {
             String bundle = prefs.getString(GatewayPreferenceKeys.PAIRING_BUNDLE, "");
             String token = prefs.getString(Prefs.PREF_P2P_BACKEND_PAIRING, "");
             if (!bundle.isEmpty()) {
-                GatewayProfile legacy = new GatewayProfile("profile_default", "Default Exit Node", bundle, token, System.currentTimeMillis());
+                GatewayProfile legacy = new GatewayProfile("profile_default", "Default Exit Node", bundle, token,
+                        System.currentTimeMillis());
                 list.add(legacy);
                 saveProfiles(context, list);
                 setActiveProfile(context, legacy);
@@ -78,9 +82,11 @@ public class GatewayProfileManager {
     }
 
     public static synchronized void saveProfile(Context context, GatewayProfile profile) {
-        if (context == null || profile == null) return;
+        if (context == null || profile == null)
+            return;
         if (GeofenceAccessPolicy.isCountryRestricted(profile.countryCode)) {
-            throw new SecurityException("Exit node pairing from restricted jurisdiction (" + profile.countryCode + ") is prohibited.");
+            throw new SecurityException(
+                    "Exit node pairing from restricted jurisdiction (" + profile.countryCode + ") is prohibited.");
         }
         if (profile.countryCode == null || profile.countryCode.trim().isEmpty()) {
             profile.countryCode = autoDetectCountry(profile.name);
@@ -110,37 +116,72 @@ public class GatewayProfileManager {
      * Auto-detects country code based on profile name hints or defaults to IN.
      */
     public static String autoDetectCountry(String name) {
-        if (name == null) return "IN";
+        if (name == null)
+            return "IN";
         String lower = name.toLowerCase();
-        if (lower.contains("india") || lower.contains("mumbai") || lower.contains("delhi") || lower.contains("blr")) return "IN";
-        if (lower.contains("us") || lower.contains("usa") || lower.contains("america") || lower.contains("york") || lower.contains("ny") || lower.contains("california")) return "US";
-        if (lower.contains("uae") || lower.contains("dubai") || lower.contains("abu dhabi")) return "AE";
-        if (lower.contains("uk") || lower.contains("london") || lower.contains("britain")) return "GB";
-        if (lower.contains("singapore") || lower.contains("sg")) return "SG";
-        if (lower.contains("germany") || lower.contains("de") || lower.contains("frankfurt")) return "DE";
-        if (lower.contains("qatar") || lower.contains("doha")) return "QA";
-        if (lower.contains("saudi") || lower.contains("riyadh")) return "SA";
-        if (lower.contains("kuwait")) return "KW";
+        if (lower.contains("india") || lower.contains("mumbai") || lower.contains("delhi") || lower.contains("blr"))
+            return "IN";
+        if (lower.contains("us") || lower.contains("usa") || lower.contains("america") || lower.contains("york")
+                || lower.contains("ny") || lower.contains("california"))
+            return "US";
+        if (lower.contains("uae") || lower.contains("dubai") || lower.contains("abu dhabi"))
+            return "AE";
+        if (lower.contains("uk") || lower.contains("london") || lower.contains("britain"))
+            return "GB";
+        if (lower.contains("singapore") || lower.contains("sg"))
+            return "SG";
+        if (lower.contains("germany") || lower.contains("de") || lower.contains("frankfurt"))
+            return "DE";
+        if (lower.contains("qatar") || lower.contains("doha"))
+            return "QA";
+        if (lower.contains("saudi") || lower.contains("riyadh"))
+            return "SA";
+        if (lower.contains("kuwait"))
+            return "KW";
         return "IN";
     }
 
     /**
      * Selects best failover profile candidate.
-     * If strictCountryLock is TRUE, only candidates in the EXACT same country are permitted.
-     * If no intra-country candidates exist, returns null so the kill-switch and user prompt trigger.
+     * If strictCountryLock is TRUE, only candidates in the EXACT same country are
+     * permitted.
+     * If no intra-country candidates exist, returns null so the kill-switch and
+     * user prompt trigger.
      */
-    public static GatewayProfile getFailoverCandidate(Context context, GatewayProfile failedProfile, boolean strictCountryLock) {
-        if (context == null || failedProfile == null) return null;
-        List<GatewayProfile> list = getProfiles(context);
+    private static String effectiveCountry(GatewayProfile p) {
+        if (p == null)
+            return "";
+        if (p.countryCode != null && !p.countryCode.trim().isEmpty()) {
+            return p.countryCode.trim().toUpperCase();
+        }
+        return autoDetectCountry(p.name);
+    }
+
+    public static GatewayProfile getFailoverCandidate(Context context, GatewayProfile failedProfile,
+            boolean strictCountryLock) {
+        List<GatewayProfile> candidates = getFailoverCandidates(context, failedProfile, strictCountryLock);
+        return candidates.isEmpty() ? null : candidates.get(0);
+    }
+
+    /**
+     * Returns all non-restricted failover candidates sorted by priority ascending.
+     */
+    public static List<GatewayProfile> getFailoverCandidates(Context context, GatewayProfile failedProfile,
+            boolean strictCountryLock) {
         List<GatewayProfile> candidates = new ArrayList<>();
+        if (context == null || failedProfile == null)
+            return candidates;
+        List<GatewayProfile> list = getProfiles(context);
+        String targetCountry = effectiveCountry(failedProfile);
 
         for (GatewayProfile p : list) {
-            if (p.id.equals(failedProfile.id)) continue;
-            if (GeofenceAccessPolicy.isCountryRestricted(p.countryCode)) continue;
+            if (p.id.equals(failedProfile.id))
+                continue;
+            if (GeofenceAccessPolicy.isCountryRestricted(effectiveCountry(p)))
+                continue;
 
             if (strictCountryLock) {
-                // Intra-country only
-                if (p.countryCode.equalsIgnoreCase(failedProfile.countryCode)) {
+                if (effectiveCountry(p).equalsIgnoreCase(targetCountry)) {
                     candidates.add(p);
                 }
             } else {
@@ -148,38 +189,47 @@ public class GatewayProfileManager {
             }
         }
 
-        if (candidates.isEmpty()) {
-            return null;
-        }
-
-        // Sort by priority ascending (1 = highest priority)
         Collections.sort(candidates, Comparator.comparingInt(a -> a.priority));
-        return candidates.get(0);
+        return candidates;
     }
 
     /**
-     * Finds highest-priority available candidate in a DIFFERENT country for the Cross-Region prompt.
+     * Finds highest-priority available candidate in a DIFFERENT country for the
+     * Cross-Region prompt.
      */
     public static GatewayProfile getCrossRegionBackup(Context context, GatewayProfile failedProfile) {
-        if (context == null || failedProfile == null) return null;
-        List<GatewayProfile> list = getProfiles(context);
+        List<GatewayProfile> crossRegionCandidates = getCrossRegionBackups(context, failedProfile);
+        return crossRegionCandidates.isEmpty() ? null : crossRegionCandidates.get(0);
+    }
+
+    /**
+     * Returns all non-restricted cross-region backup candidates sorted by priority
+     * ascending.
+     */
+    public static List<GatewayProfile> getCrossRegionBackups(Context context, GatewayProfile failedProfile) {
         List<GatewayProfile> crossRegionCandidates = new ArrayList<>();
+        if (context == null || failedProfile == null)
+            return crossRegionCandidates;
+        List<GatewayProfile> list = getProfiles(context);
+        String targetCountry = effectiveCountry(failedProfile);
 
         for (GatewayProfile p : list) {
-            if (p.id.equals(failedProfile.id)) continue;
-            if (GeofenceAccessPolicy.isCountryRestricted(p.countryCode)) continue;
-            if (!p.countryCode.equalsIgnoreCase(failedProfile.countryCode)) {
+            if (p.id.equals(failedProfile.id))
+                continue;
+            if (GeofenceAccessPolicy.isCountryRestricted(effectiveCountry(p)))
+                continue;
+            if (!effectiveCountry(p).equalsIgnoreCase(targetCountry)) {
                 crossRegionCandidates.add(p);
             }
         }
 
-        if (crossRegionCandidates.isEmpty()) return null;
         Collections.sort(crossRegionCandidates, Comparator.comparingInt(a -> a.priority));
-        return crossRegionCandidates.get(0);
+        return crossRegionCandidates;
     }
 
     public static synchronized void deleteProfile(Context context, String profileId) {
-        if (context == null || profileId == null) return;
+        if (context == null || profileId == null)
+            return;
         List<GatewayProfile> list = getProfiles(context);
         List<GatewayProfile> updated = new ArrayList<>();
         for (GatewayProfile p : list) {
@@ -203,7 +253,8 @@ public class GatewayProfileManager {
     }
 
     public static synchronized void setActiveProfile(Context context, GatewayProfile profile) {
-        if (context == null || profile == null) return;
+        if (context == null || profile == null)
+            return;
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         String token = profile.token;
         if (profile.pairingBundle != null && !profile.pairingBundle.isEmpty()) {
@@ -212,9 +263,11 @@ public class GatewayProfileManager {
                 if (parsed != null && parsed.room != null && !parsed.room.isEmpty()) {
                     token = "client_" + parsed.room;
                     profile.token = token;
-                    com.kotsafe.security.model.backend.CustomHttpProvider.configureCipher(parsed.room, parsed.pairingSecret);
+                    com.kotsafe.security.model.backend.CustomHttpProvider.configureCipher(parsed.room,
+                            parsed.pairingSecret);
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+            }
         }
         prefs.edit()
                 .putString(PREF_KEY_ACTIVE_PROFILE_ID, profile.id)
@@ -224,7 +277,8 @@ public class GatewayProfileManager {
     }
 
     public static GatewayProfile getActiveProfile(Context context) {
-        if (context == null) return null;
+        if (context == null)
+            return null;
         List<GatewayProfile> list = getProfiles(context);
         String activeId = getActiveProfileId(context);
         GatewayProfile active = null;
@@ -240,7 +294,8 @@ public class GatewayProfileManager {
         if (active != null) {
             SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
             String curBundle = prefs.getString(GatewayPreferenceKeys.PAIRING_BUNDLE, "");
-            if (active.pairingBundle != null && !active.pairingBundle.isEmpty() && !active.pairingBundle.equals(curBundle)) {
+            if (active.pairingBundle != null && !active.pairingBundle.isEmpty()
+                    && !active.pairingBundle.equals(curBundle)) {
                 setActiveProfile(context, active);
             }
         }
@@ -248,30 +303,36 @@ public class GatewayProfileManager {
     }
 
     public static String getActiveProfileId(Context context) {
-        if (context == null) return "";
+        if (context == null)
+            return "";
         return PreferenceManager.getDefaultSharedPreferences(context)
                 .getString(PREF_KEY_ACTIVE_PROFILE_ID, "");
     }
 
     /**
-     * Validates whether a proposed profile name complies with strict security rules:
+     * Validates whether a proposed profile name complies with strict security
+     * rules:
      * - Must be between 1 and 20 characters long.
-     * - Whitelist allowed characters: alphanumeric, spaces, underscores, dots, hyphens.
+     * - Whitelist allowed characters: alphanumeric, spaces, underscores, dots,
+     * hyphens.
      * - Rejects script tags, HTML entities, SQL/shell injection meta-characters.
      */
     public static boolean isValidProfileName(String name) {
-        if (name == null) return false;
+        if (name == null)
+            return false;
         String trimmed = name.trim();
         return trimmed.length() >= 1 && trimmed.length() <= 20 && trimmed.matches("^[a-zA-Z0-9 _.-]{1,20}$");
     }
 
     /**
-     * Renames an existing profile with strict input validation and security sanitization.
+     * Renames an existing profile with strict input validation and security
+     * sanitization.
      *
-     * @param context Application context
+     * @param context   Application context
      * @param profileId Unique ID of the profile to rename
-     * @param newName New display name (1-20 characters, whitelisted characters)
-     * @return true if successfully renamed, false if validation failed or profile not found
+     * @param newName   New display name (1-20 characters, whitelisted characters)
+     * @return true if successfully renamed, false if validation failed or profile
+     *         not found
      */
     public static synchronized boolean renameProfile(Context context, String profileId, String newName) {
         if (context == null || profileId == null || !isValidProfileName(newName)) {

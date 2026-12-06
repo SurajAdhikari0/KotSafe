@@ -336,6 +336,20 @@ public final class GatewayTelemetry {
         notifyChanged();
     }
 
+    /**
+     * Resets explicit-offline blocking state when switching to a replacement Exit Node,
+     * allowing the newly chosen node a fresh connection grace period without disabling Kill-Switch.
+     */
+    public synchronized void resetHostGraceForSwitch() {
+        this.hostExplicitlyOffline = false;
+        this.hostOnline = false;
+        this.inactiveWarningDismissed = false;
+        this.lastHostOnlineTimestamp = 0L;
+        this.latencyMs = -1;
+        this.directP2PActive = false;
+        notifyChanged();
+    }
+
 
     private boolean directP2PActive = false;
 

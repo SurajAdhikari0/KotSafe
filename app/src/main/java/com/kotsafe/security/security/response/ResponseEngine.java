@@ -80,13 +80,55 @@ public class ResponseEngine {
 
     public void blockDestination(String destination, String reason) {
         if (destination == null || destination.isEmpty()) return;
+        String cleanDest = destination.trim();
         SecurityBlocklistManager secMgr = SecurityBlocklistManager.getInstance(mContext);
-        if (destination.matches("^[0-9.]+$") || destination.contains(":")) {
-            secMgr.blockIp(destination, reason != null ? reason : "Threat Defense Response", "RESPONSE_ENGINE");
-        } else {
-            secMgr.blockDomain(destination, reason != null ? reason : "Threat Defense Response", "RESPONSE_ENGINE");
+        if (secMgr.isSystemWhitelisted(cleanDest)
+                || SecurityBlocklistManager.isOfficialDomain(cleanDest)
+                || SecurityBlocklistManager.isLocalOrConnectedDeviceIp(cleanDest)) {
+            Log.i(TAG, "Skipped blocking trusted/local destination: " + cleanDest);
+            return;
         }
-        recordRemediation("Destination Blocked", "Blocked outbound flows to " + destination, null);
+        if (cleanDest.matches("^[0-9.]+$") || cleanDest.contains(":")) {
+            secMgr.blockIp(cleanDest, reason != null ? reason : "Threat Defense Response", "RESPONSE_ENGINE");
+        } else {
+            secMgr.blockDomain(cleanDest, reason != null ? reason : "Threat Defense Response", "RESPONSE_ENGINE");
+        }
+        secMgr.reloadCache();
+        recordRemediation("Destination Blocked", "Blocked outbound flows to " + cleanDest, null);
+    }
+
+    /**
+     * Contains spyware threats safely: isolates untrusted apps AND blocks the malicious destination,
+     * while preserving verified Google/browser apps from full isolation by blocking only the malicious target.
+     */
+    public boolean containAppOrDestination(String packageName, String destination, String reason) {
+        boolean blockedDest = false;
+        String cleanDest = destination != null ? destination.trim() : "";
+        if (!cleanDest.isEmpty()) {
+            SecurityBlocklistManager secMgr = SecurityBlocklistManager.getInstance(mContext);
+            if (!secMgr.isSystemWhitelisted(cleanDest)
+                    && !SecurityBlocklistManager.isOfficialDomain(cleanDest)
+                    && !SecurityBlocklistManager.isLocalOrConnectedDeviceIp(cleanDest)) {
+                blockDestination(cleanDest, reason);
+                blockedDest = true;
+            }
+        }
+
+        if (packageName != null && !packageName.isEmpty() && !packageName.equals(mContext.getPackageName())) {
+            boolean isExemptApp = com.kotsafe.security.Utils.isVerifiedGoogleTrustedService(mContext, packageName)
+                    || com.kotsafe.security.Utils.isEssentialOrBrowserApp(mContext, packageName);
+            if (!isExemptApp) {
+                isolateApp(packageName, reason);
+                return true;
+            } else if (blockedDest) {
+                recordRemediation(
+                        "Destination Contained",
+                        "Preserved " + packageName + " while blocking threat destination " + cleanDest + ": " + reason,
+                        packageName);
+                return true;
+            }
+        }
+        return blockedDest;
     }
 
     // ── Application Actions ────────────────────────────────────────────────────

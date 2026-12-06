@@ -16,11 +16,15 @@ import com.kotsafe.security.model.AlertStore;
 import com.kotsafe.security.model.AppDescriptor;
 import com.kotsafe.security.model.CaptureStats;
 import com.kotsafe.security.model.ConnectionDescriptor;
+import com.kotsafe.security.model.DeviceSecurityEngine;
 import com.kotsafe.security.model.Prefs;
 import com.kotsafe.security.model.QuarantineVaultManager;
 import com.kotsafe.security.model.ScanReportDbHelper;
 import com.kotsafe.security.model.ScanReportEntry;
 import com.kotsafe.security.model.SecurityRulesDb;
+import com.kotsafe.security.model.TravelSecurityProfile;
+import com.kotsafe.security.p2p.GatewayPreferenceKeys;
+import com.kotsafe.security.p2p.GatewayTelemetry;
 import androidx.preference.PreferenceManager;
 import android.content.SharedPreferences;
 
@@ -77,7 +81,7 @@ public class OfflineKnowledgeEngine {
         }
 
         // Natural Language Smart Firewall Rule Builder Intent
-        if (q.contains("block ") && (q.contains("domain") || q.contains("ip") || q.contains("app") || q.contains(".") || q.contains("host")) && !q.contains("how to") && !q.contains("why")) {
+        if (q.contains("block ") && (q.contains("domain") || q.contains("ip") || q.contains("app") || q.contains(".") || q.contains("host")) && !q.contains("how to") && !q.contains("why") && !q.contains("what is") && !q.contains("what happen") && !q.contains("direct ip") && !q.contains("direct-ip")) {
             String ruleAns = parseAndBuildFirewallRuleResponse(userQuery);
             if (ruleAns != null) return ruleAns;
         }
@@ -94,7 +98,13 @@ public class OfflineKnowledgeEngine {
         }
 
         String answer;
-        if (matches(q, "audit", "posture", "is my phone secure", "am i secure", "security score", "health check", "device check", "audit device", "audit phone", "audit my phone")) {
+        if (matches(q, "high risk", "high-risk", "travel mode", "travel shield", "travel profile", "high risk mode")) {
+            answer = getTravelHighRiskModeGuide(context);
+        } else if (matches(q, "direct ip", "direct-ip", "no dns", "no-dns", "raw ip", "unsolicited ip")) {
+            answer = getDirectIpBlockingGuide(context);
+        } else if (matches(q, "roaming", "switch to sim", "sim internet", "wifi to sim", "wifi sim", "mobile data", "replace button", "replace exit node", "exit node offline", "saved exit node", "exit node ip", "actual exit")) {
+            answer = getRoamingAndFailoverGuide(context);
+        } else if (matches(q, "audit", "posture", "is my phone secure", "am i secure", "security score", "health check", "device check", "audit device", "audit phone", "audit my phone", "stalkerware", "privilege chain", "always-on vpn", "always on vpn")) {
             answer = generateDeviceSecurityAudit(context);
         } else if (matches(q, "live traffic", "active connection", "open socket", "who is talking", "top talker", "traffic forensic", "analyze traffic", "analyze active network", "active network")) {
             answer = analyzeLiveTrafficForensics(context);
@@ -206,7 +216,12 @@ public class OfflineKnowledgeEngine {
         }
 
         // All P2P questions are instantly eligible for on-device answering
-        if (matches(q, "p2p", "exit node", "gateway mode", "personal gateway", "peer to peer", "mesh tunnel", "hole punch", "pairing bundle", "direct punch", "app routing", "kill switch", "tunnel cipher", "diagnos", "diagnose")) {
+        if (matches(q, "p2p", "exit node", "gateway mode", "personal gateway", "peer to peer", "mesh tunnel", "hole punch", "pairing bundle", "direct punch", "app routing", "kill switch", "tunnel cipher", "diagnos", "diagnose", "replace button", "roaming", "wifi to sim", "switch to sim", "sim internet")) {
+            return true;
+        }
+
+        // High-Risk Travel Mode, Direct-IP (No-DNS), JA4 & Stalkerware audits are always instant
+        if (matches(q, "high risk", "high-risk", "travel mode", "travel shield", "direct ip", "direct-ip", "no dns", "no-dns", "ja4", "covert beacon", "privilege chain", "stalkerware", "always on vpn", "always-on vpn", "block direct-ip")) {
             return true;
         }
 
@@ -1218,10 +1233,15 @@ public class OfflineKnowledgeEngine {
                 + "    - Route encrypted traffic through trusted secondary devices.\n\n"
                 + "11. **👁️ Physical Security** (Settings ➔ Physical Security)\n"
                 + "    - ScreenPeek shoulder-surfing defense, USB Lock & SIM swap alerts.\n\n"
+                + "12. **🛡️ Travel / High-Risk Mode & Direct-IP Shield** (Firewall ➔ Status)\n"
+                + "    - 1-tap lockdown arming Kill-Switch, Direct-IP (No-DNS) C2 blocking, Auto-Block New Apps, and Always-On/Stalkerware audit (while keeping actual Exit Node IP visible).\n\n"
+                + "13. **📡 Seamless Roaming & Exit-Node `Replace` Failover** (Background VPN + P2P Sentinel)\n"
+                + "    - Zero-restart Wi-Fi ↔ SIM handover, dual-stack IPv4+IPv6 roaming DNS, native stale-socket reset, and **`Replace`** notification button preferring online same-country saved nodes.\n\n"
                 + "💬 *Try asking me:*\n"
-                + "• *\"What is DNS?\"* • *\"What is Single-Socket Diagnostics?\"*\n"
-                + "• *\"What does [6 flows] mean?\"* • *\"Is DoH enabled or disabled better?\"*\n"
-                + "• *\"What is the User Apps category?\"* • *\"How do I block an app?\"*";
+                + "• *\"What happens when I enable High Risk Mode?\"* • *\"What is Direct-IP blocking?\"*\n"
+                + "• *\"How does Wi-Fi to SIM switching and Exit Node Replace work?\"*\n"
+                + "• *\"Audit my phone\"* • *\"What is Single-Socket Diagnostics?\"*\n"
+                + "• *\"What does [6 flows] mean?\"* • *\"How does Pegasus/JA4 detection work?\"*";
     }
 
     // =========================================================================
@@ -1457,17 +1477,19 @@ public class OfflineKnowledgeEngine {
     }
 
     public static String getMercenarySpywareGuide(Context context) {
-        return "### 🛡️ Pegasus, Predator & Zero-Click Spyware Defense\n\n"
-                + "KotSafe includes a dedicated **Mercenary Spyware & Zero-Click Defense Engine** designed to detect state-sponsored surveillance implants:\n\n"
-                + "#### 1. 🎯 Verified Threat Infrastructure Correlation\n"
-                + "• Matches outbound traffic in real time against known **Citizen Lab** and **Amnesty International** C2 infrastructure (NSO Group, Intellexa, Cytrox, RCS Lab).\n\n"
-                + "#### 2. ⚡ Zero-Click Exploit Heuristics (FORCEDENTRY / BLASTPASS)\n"
-                + "• Monitors background media and image rendering pipelines (`mediaserver`, messaging attachments) for high-entropy binary bursts without foreground user interaction.\n\n"
-                + "#### 3. 💓 Algorithmic Micro-Beaconing Detection\n"
-                + "• Catches stealthy low-frequency, fixed-interval heartbeat telemetry (16–96 bytes, standard deviation < 8%) typical of command-and-control beacons.\n\n"
-                + "#### 4. 🕵️ Process Injection & Anti-Debugging Audit\n"
-                + "• Continuously scans `/proc/[pid]/status` for unauthorized `TracerPid` debugger attachment or memory injection.\n\n"
-                + "💡 *Tip: Spyware alerts are automatically logged to the Unified Incident Timeline and forwarded to your Enterprise SIEM.*";
+        return "### 🛡️ Pegasus, Predator & Zero-Click Spyware Defense (Phases 1–3)\n\n"
+                + "KotSafe includes a dedicated **Mercenary Spyware & Zero-Click Defense Engine** built to detect state-sponsored surveillance implants:\n\n"
+                + "#### 1. 🔍 JA4 Fingerprinting, Drift & Cloud Delta Sync\n"
+                + "• Computes native JA4 TLS/QUIC fingerprints in C (`kotengine`) and matches known C2 stacks plus dynamic `ja4_added` cloud delta signatures.\n"
+                + "• Learns per-app JA4 baselines (`AppBaselineDb` v2) and flags sudden TLS stack drift (`JA4_TLS_STACK_DRIFT`), missing SNI/ALPN, or high-entropy anomalies.\n\n"
+                + "#### 2. 🌙 Screen-Off Covert Beacons & Dual-Tier Exfiltration\n"
+                + "• **CovertBeaconTracker**: Catches jitter-tolerant (up to 35%) high-entropy check-ins (`4+` bursts) while the phone screen is locked.\n"
+                + "• **Dual-Tier Exfiltration & Containment**: Alerts at `2 MB` (untrusted apps, MEDIUM) and `15 MB` (HIGH) background uploads, and blocks malicious C2 destinations (`containAppOrDestination`) without breaking trusted browser/system apps.\n\n"
+                + "#### 3. 🧱 Native C Strict Direct-IP (No-DNS) Blocking\n"
+                + "• Drops external raw public-IP connections from user apps (`UID >= 10000`) when no DNS query occurred first (exempting LAN, DNS ports, custom DNS, and `127.0.0.1:8095` SOCKS5 exit node).\n\n"
+                + "#### 4. 🕵️ Deep Stalkerware Privilege-Chain & Always-On VPN Audit\n"
+                + "• Correlates active Accessibility stalkerware threats, Notification Listeners, Device Admins, `SYSTEM_ALERT_WINDOW` overlays, battery-saver exemptions, `always_on_vpn_lockdown`, and `/proc/[pid]/status` `TracerPid` tampering.\n\n"
+                + "💡 *Tip: Tap Firewall ➔ Status ➔ **Travel / High-Risk Mode** for 1-tap lockdown on untrusted networks!*";
     }
 
     public static String getKotEngineAndForensicsGuide(Context context) {
@@ -1565,9 +1587,13 @@ public class OfflineKnowledgeEngine {
         sb.append("### 🛡️ KotSafe Real-Time Security Posture Scorecard\n\n");
 
         boolean vpnActive = CaptureService.isServiceActive();
-        boolean firewallEnabled = Prefs.isFirewallEnabled(context, PreferenceManager.getDefaultSharedPreferences(context));
-        boolean adBlockEnabled = AdBlockSubscriptionManager.getInstance(context).isAdBlockEnabled();
-        int customRulesCount = SecurityRulesDb.getInstance(context).getRuleCount();
+        SharedPreferences auditPrefs = (context != null) ? PreferenceManager.getDefaultSharedPreferences(context) : null;
+        boolean firewallEnabled = (context != null && auditPrefs != null) && Prefs.isFirewallEnabled(context, auditPrefs);
+        boolean adBlockEnabled = (context != null) && AdBlockSubscriptionManager.getInstance(context).isAdBlockEnabled();
+        boolean travelMode = TravelSecurityProfile.isEnabled(context);
+        boolean directIpBlocked = auditPrefs != null && Prefs.blockDirectIp(auditPrefs);
+        int customRulesCount = (context != null) ? SecurityRulesDb.getInstance(context).getRuleCount() : 0;
+        DeviceSecurityEngine.DevicePosture posture = (context != null) ? DeviceSecurityEngine.evaluate(context) : null;
 
         int score = 20; // baseline
         if (vpnActive) score += 35;
@@ -1590,6 +1616,12 @@ public class OfflineKnowledgeEngine {
         sb.append("• **Real-Time Zero-Trust VPN**: ").append(vpnActive ? "✅ **ACTIVE & PROTECTED**" : "⚠️ **STANDBY / OFF**").append("\n");
         sb.append("• **Kernel Packet Firewall**: ").append(firewallEnabled ? "✅ **ENFORCED**" : "⚠️ **OFF (Permissive)**").append("\n");
         sb.append("• **Global Ad & Tracker Shield**: ").append(adBlockEnabled ? "✅ **ARMED (Zero Leak)**" : "⚠️ **DISABLED**").append("\n");
+        sb.append("• **Travel / High-Risk Mode**: ").append(travelMode ? "✅ **ENABLED**" : "⏸️ **OFF**").append("\n");
+        sb.append("• **Strict Direct-IP (No-DNS) Blocking**: ").append(directIpBlocked ? "✅ **ENABLED**" : "⏸️ **OFF**").append("\n");
+        if (posture != null) {
+            sb.append("• **OS Always-On VPN Lock**: ").append(posture.isVpnLockdownEnabled ? "✅ **LOCKED (No Reboot Leaks)**" : "⚠️ **OFF** (Enable 'Block connections without VPN' in Android Settings)").append("\n");
+            sb.append("• **Stalkerware & Privilege-Chain Audit**: ").append(posture.stalkerwareThreatCount == 0 ? "✅ **CLEAN**" : ("🚨 **" + posture.stalkerwareThreatCount + " HIGH-RISK CHAIN(S) FLAGGED**")).append("\n");
+        }
         sb.append("• **Active Security Rules**: `").append(customRulesCount).append(" Custom Rules Loaded`\n\n");
 
         sb.append("#### ⚡ SOC Analyst Assessment\n");
@@ -1832,6 +1864,93 @@ public class OfflineKnowledgeEngine {
             sb.append("3. Remove the app if you did not intentionally install it from a trusted developer.");
         }
 
+        return sb.toString();
+    }
+
+    // =========================================================================
+    // PHASE 1-3 TRAVEL HIGH-RISK MODE, DIRECT-IP & ROAMING FAILOVER GUIDES
+    // =========================================================================
+
+    public static String getTravelHighRiskModeGuide(Context context) {
+        SharedPreferences prefs = (context != null) ? PreferenceManager.getDefaultSharedPreferences(context) : null;
+        boolean travelOn = TravelSecurityProfile.isEnabled(context);
+        boolean directIpOn = prefs != null && Prefs.blockDirectIp(prefs);
+        boolean blockNewApps = prefs != null && Prefs.blockNewApps(prefs);
+        boolean killSwitch = prefs != null && prefs.getBoolean(GatewayPreferenceKeys.KILL_SWITCH, true);
+        String exitIp = GatewayTelemetry.getInstance().getExitNodeIp();
+        DeviceSecurityEngine.DevicePosture posture = (context != null) ? DeviceSecurityEngine.evaluate(context) : null;
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("### 🛡️ Travel / High-Risk Mode (1-Tap Lockdown)\n\n");
+        sb.append("**Travel / High-Risk Mode** (under **Firewall ➔ Status**) arms hardened protection with one switch when you join public Wi-Fi, airports, hotels, or international cellular roaming.\n\n");
+
+        sb.append("#### ⚡ What Happens Immediately When You Enable It:\n");
+        sb.append("1. **Saves Your Prior Settings Snapshot**: Stores your previous Direct-IP, Block-New-Apps, and Kill-Switch states so turning Travel Mode OFF cleanly restores them.\n");
+        sb.append("2. **Enables Strict Direct-IP (No-DNS) Blocking**: Native C (`kotengine`) drops outbound raw public-IP connections from user apps (`UID >= 10000`) when no DNS query happened first — blocking hardcoded-IP spyware C2 channels. *(Safe exemptions remain: LAN subnets, DNS ports `53`/`5353`, custom DNS servers, system UIDs, and `127.0.0.1:8095` SOCKS5 exit-node traffic.)*\n");
+        sb.append("3. **Arms Fail-Closed Exit Node Kill-Switch**: Ensures if your paired Personal Exit Node disconnects or drops, traffic is paused instead of leaking onto public Wi-Fi or your carrier/roaming IP.\n");
+        sb.append("4. **Enables Auto-Block Newly Installed Apps & Private DNS Fallback Control**: Newly installed APKs are blocked from internet until approved, and opportunistic Private DNS bypasses are prevented.\n");
+        sb.append("5. **Preserves Actual Exit Node IP Visibility**: Never hides, clears, or masks the real Exit Node public IP shown to you in the client UI and egress checks.\n");
+        sb.append("6. **Audits Always-On VPN Lock & Stalkerware Privilege Chains**: Checks Android's `Block connections without VPN` setting and runs a privilege-chain audit (Accessibility + Notification Reader + Device Admin + Overlay + Battery Exemption), showing a toast reminder if Android's OS lock is off.\n\n");
+
+        sb.append("#### 🔁 When You Turn It OFF:\n");
+        sb.append("• Restores your previously saved Direct-IP, Block-New-Apps, and Kill-Switch settings live without disconnecting your VPN.\n");
+        sb.append("• *Note*: While High-Risk Mode is ON, rare apps or raw-IP VoIP/P2P tools that connect straight to IP literals without DNS may be blocked unless routed through your Exit Node.\n\n");
+
+        sb.append("#### 📊 Current Live Status on Your Device:\n");
+        sb.append("• **Travel / High-Risk Mode**: ").append(travelOn ? "🟢 **ACTIVE**" : "⏸️ **OFF**").append("\n");
+        sb.append("• **Direct-IP (No-DNS) Blocking**: ").append(directIpOn ? "✅ ON" : "❌ OFF").append("\n");
+        sb.append("• **Auto-Block New Apps**: ").append(blockNewApps ? "✅ ON" : "❌ OFF").append("\n");
+        sb.append("• **Exit Node Kill-Switch**: ").append(killSwitch ? "✅ ARMED" : "⚠️ OFF").append("\n");
+        if (posture != null) {
+            sb.append("• **Android 'Block connections without VPN'**: ")
+                    .append(posture.isVpnLockdownEnabled ? "✅ LOCKED" : "⚠️ OFF (enable in Android Settings ➔ VPN ➔ KotSafe)").append("\n");
+        }
+        if (exitIp != null && !exitIp.trim().isEmpty()) {
+            sb.append("• **Visible Exit Node IP (Client View)**: `").append(exitIp.trim()).append("`\n");
+        }
+        return sb.toString();
+    }
+
+    public static String getDirectIpBlockingGuide(Context context) {
+        SharedPreferences prefs = (context != null) ? PreferenceManager.getDefaultSharedPreferences(context) : null;
+        boolean directIpOn = prefs != null && Prefs.blockDirectIp(prefs);
+
+        return "### 🧱 Strict Direct-IP (No-DNS) Blocking\n\n"
+                + "**Block direct-IP connections (no DNS)** (in **Firewall ➔ Status** or **Firewall Settings**) stops spyware, botnets, and C2 implants that skip DNS lookups and dial hardcoded raw public IPs to evade domain blocklists.\n\n"
+                + "#### 🔍 How It Works in Native C (`kotengine`):\n"
+                + "• Every outbound external connection from user apps (`UID >= 10000`) is checked against the DNS cache and TLS/HTTP domain inspection.\n"
+                + "• If a user app connects directly to a raw public IPv4/IPv6 address with **no prior DNS resolution and no SNI/domain**, KotSafe drops the flow.\n\n"
+                + "#### ✅ Smart Exemptions (Won't Break Normal Networking):\n"
+                + "• **Local/LAN Subnets** (`10.x`, `172.16-31.x`, `192.168.x`, `169.254.x`, loopback `127.x`)\n"
+                + "• **DNS Ports** (`53` / `5353`) and your configured IPv4 + IPv6 DNS servers\n"
+                + "• **System / OS Daemons** (`UID < 10000`) and **Personal Exit Node SOCKS5 Tunnel (`127.0.0.1:8095`)**\n\n"
+                + "• **Current Status**: " + (directIpOn ? "🟢 **ENABLED**" : "⏸️ **OFF**");
+    }
+
+    public static String getRoamingAndFailoverGuide(Context context) {
+        String exitIp = GatewayTelemetry.getInstance().getExitNodeIp();
+        SharedPreferences prefs = (context != null) ? PreferenceManager.getDefaultSharedPreferences(context) : null;
+        boolean killSwitch = prefs != null && prefs.getBoolean(GatewayPreferenceKeys.KILL_SWITCH, true);
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("### 📡 Seamless Wi-Fi ↔ SIM Switching, Roaming Recovery & Exit-Node Failover\n\n");
+        sb.append("KotSafe is engineered to survive **Wi-Fi ↔ 4G/5G SIM switches**, **dead-signal zones**, and **international roaming** without restarting the app or leaking your real IP.\n\n");
+
+        sb.append("#### 1. 🔄 Zero-Restart Network Switch & Roaming Recovery\n");
+        sb.append("• **Non-VPN Physical Route Tracking**: `VpnNetworkMonitor` explicitly tracks physical `NET_CAPABILITY_INTERNET + NET_CAPABILITY_NOT_VPN` links (so Android's own `tun0` cannot shadow it) and never unregisters during signal loss.\n");
+        sb.append("• **Instant Stale-Socket Cleanup**: When switching between Wi-Fi and SIM (or recovering signal after roaming), the native C engine closes dead carrier UDP/ICMP sockets, sends `TCP RST|ACK` so apps re-dial immediately, clears stale DNS cache entries, and recycles P2P relay sockets.\n");
+        sb.append("• **Dual-Stack IPv4 + IPv6 Roaming DNS**: Handles roaming carriers with IPv6-only DNS without breaking IPv4 DNS redirection.\n\n");
+
+        sb.append("#### 2. 🛑 Fail-Closed Exit-Node Outage & **`Replace`** Button\n");
+        sb.append("• If your active Exit Node stops working while on roaming or public Wi-Fi, **Kill-Switch** pauses outbound traffic so apps never expose your real location or carrier IP.\n");
+        sb.append("• **Smart Backup Suggestion**: KotSafe checks your saved exit nodes — **preferring a working saved node in the same country first**, then a cross-region backup — and quickly probes relay `/status` so live nodes are prioritized over offline ones.\n");
+        sb.append("• **Notification Actions**: Tap **`Replace`** in the high-priority outage notification to switch cleanly to the suggested backup without ever touching raw carrier internet, or tap **`Wait`** to keep Kill-Switch protecting your IP.\n");
+        sb.append("• **Transparent Exit IP**: KotSafe always keeps your **actual Exit Node public IP** visible in client telemetry and egress checks.\n\n");
+
+        sb.append("• **Kill-Switch State**: ").append(killSwitch ? "✅ ARMED (Fail-Closed)" : "⚠️ OFF").append("\n");
+        if (exitIp != null && !exitIp.trim().isEmpty()) {
+            sb.append("• **Active Exit Node IP Visible to Client**: `").append(exitIp.trim()).append("`\n");
+        }
         return sb.toString();
     }
 }

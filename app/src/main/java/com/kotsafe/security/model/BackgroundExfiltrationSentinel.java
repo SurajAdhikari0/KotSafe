@@ -38,13 +38,16 @@ public class BackgroundExfiltrationSentinel implements ScreenStateMonitor.Screen
     private static final String TAG = "BgExfiltrationSentinel";
     private static volatile BackgroundExfiltrationSentinel sInstance;
 
-    // Threshold: 15 MB uploaded while screen was continuously off
-    private static final long EXFILTRATION_ALERT_THRESHOLD_BYTES = 15 * 1024 * 1024L;
+    // Thresholds while screen is continuously off
+    public static final long SUSPICIOUS_EXFILTRATION_THRESHOLD_BYTES = 2 * 1024 * 1024L;
+    public static final long EXFILTRATION_ALERT_THRESHOLD_BYTES = 15 * 1024 * 1024L;
+    private static final long SUSPICIOUS_COOLDOWN_MS = 30 * 60 * 1000L;
 
     private final Context mContext;
     private final AppsResolver mAppsResolver;
     private final ScreenStateMonitor mScreenMonitor;
     private final Map<Integer, Long> mScreenOffStartBytes;
+    private final Map<Integer, Long> mSuspiciousCooldowns = new HashMap<>();
     private boolean mIsScreenOn = true;
 
     public static BackgroundExfiltrationSentinel getInstance(Context context) {
@@ -101,26 +104,42 @@ public class BackgroundExfiltrationSentinel implements ScreenStateMonitor.Screen
         mScreenOffStartBytes.put(uid, cumulative);
 
         if (cumulative >= EXFILTRATION_ALERT_THRESHOLD_BYTES) {
-            triggerExfiltrationAlert(uid, packageName, cumulative);
+            triggerExfiltrationAlert(uid, packageName, cumulative, true);
             // Reset counter after alert so we don't spam repeatedly
             mScreenOffStartBytes.put(uid, 0L);
+        } else if (cumulative >= SUSPICIOUS_EXFILTRATION_THRESHOLD_BYTES && !isExemptFromLowTier(packageName)) {
+            long now = System.currentTimeMillis();
+            Long lastAlert = mSuspiciousCooldowns.get(uid);
+            if (lastAlert == null || (now - lastAlert) >= SUSPICIOUS_COOLDOWN_MS) {
+                mSuspiciousCooldowns.put(uid, now);
+                triggerExfiltrationAlert(uid, packageName, cumulative, false);
+            }
         }
     }
 
-    private void triggerExfiltrationAlert(int uid, String packageName, long exfiltratedBytes) {
+    private boolean isExemptFromLowTier(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return false;
+        if (packageName.equals(mContext.getPackageName())) return true;
+        return Utils.isVerifiedGoogleTrustedService(mContext, packageName)
+                || Utils.isEssentialOrBrowserApp(mContext, packageName);
+    }
+
+    private void triggerExfiltrationAlert(int uid, String packageName, long exfiltratedBytes, boolean criticalVolume) {
         AppDescriptor app = mAppsResolver.getAppByPackage(packageName, 0);
         String appName = app != null ? app.getName() : packageName;
 
         String formattedBytes = Utils.formatBytes(exfiltratedBytes);
-        String alertTitle = "Background Exfiltration: " + appName;
-        String alertMsg = "Uploaded " + formattedBytes + " silently while the device screen was off. Possible background spyware or data leak.";
+        String alertTitle = (criticalVolume ? "Background Exfiltration: " : "Suspicious Screen-Off Upload: ") + appName;
+        String alertMsg = "Uploaded " + formattedBytes + " silently while the device screen was off. "
+                + (criticalVolume ? "High-volume background spyware or data leak pattern."
+                        : "Unusual background transfer from non-exempt app while locked.");
 
         Log.w(TAG, "EXFILTRATION ALERT: " + packageName + " uploaded " + formattedBytes + " in background!");
 
         try {
             AlertStore.getInstance(mContext).add(
-                    AlertRecord.Severity.HIGH,
-                    AlertRecord.AlertType.MALWARE,
+                    criticalVolume ? AlertRecord.Severity.HIGH : AlertRecord.Severity.MEDIUM,
+                    criticalVolume ? AlertRecord.AlertType.MALWARE : AlertRecord.AlertType.ATTACK_PATTERN,
                     alertTitle,
                     alertMsg,
                     packageName
@@ -128,14 +147,18 @@ public class BackgroundExfiltrationSentinel implements ScreenStateMonitor.Screen
 
             SmartScreenManager.getInstance(mContext).showSuspiciousWarning(
                     appName,
-                    "Silent Background Upload (" + formattedBytes + ")",
+                    (criticalVolume ? "Silent Background Upload (" : "Off-Screen Data Leak (") + formattedBytes + ")",
                     "EXFILTRATION",
-                    85,
+                    criticalVolume ? 85 : 65,
                     "KotSafe Sentinel"
             );
         } catch (Exception e) {
             Log.e(TAG, "Error raising exfiltration alert: " + e.getMessage());
         }
+    }
+
+    public synchronized void setScreenOnForTesting(boolean isScreenOn) {
+        onScreenStateChanged(isScreenOn);
     }
 
     public boolean isScreenOn() {

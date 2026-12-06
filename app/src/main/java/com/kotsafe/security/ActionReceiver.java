@@ -154,7 +154,7 @@ public class ActionReceiver extends BroadcastReceiver {
         }
 
         if (com.kotsafe.security.p2p.CrossRegionInterlockSentinel.ACTION_WAIT_REGION.equals(action)) {
-            com.kotsafe.security.p2p.CrossRegionInterlockSentinel.dismissNotification(context);
+            com.kotsafe.security.p2p.CrossRegionInterlockSentinel.onUserWaitSelected(context);
             Log.i(TAG, "User opted to keep Kill-Switch engaged and wait for primary country exit node");
             return;
         }

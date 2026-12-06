@@ -823,6 +823,10 @@
     <string name="firewall_master_toggle_summary">Drop network packets matching block rules</string>
     <string name="whitelist_mode_summary">Block all network connections by default, allowing only whitelisted apps</string>
     <string name="block_new_apps_summary">Automatically block network access for newly installed applications</string>
+    <string name="block_direct_ip">Block direct-IP connections (no DNS)</string>
+    <string name="block_direct_ip_summary">Drop external traffic connecting directly to raw public IPs without a DNS lookup</string>
+    <string name="travel_high_risk_mode">Travel / High-Risk Mode</string>
+    <string name="travel_high_risk_mode_summary">Arms fail-closed Exit Node Kill-Switch, blocks Direct-IP C2 &amp; unknown new apps, and keeps Exit Node IP visible</string>
     <string name="firewall_screen_off_block">Block traffic when screen is off</string>
     <string name="firewall_screen_off_block_summary">Enforce strict firewall blocking while the screen is turned off to save battery and protect privacy</string>
     <string name="manage_firewall_rules">Manage firewall rules</string>

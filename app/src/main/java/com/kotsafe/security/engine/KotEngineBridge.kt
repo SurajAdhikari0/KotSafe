@@ -70,8 +70,11 @@ class KotEngineBridge {
     fun stopStreamServer() = nativeStopStreamServer()
 
     fun setPrivateDnsBlocked(blocked: Boolean) = nativeSetPrivateDnsBlocked(blocked)
+    fun setDirectIpBlocked(blocked: Boolean) = nativeSetDirectIpBlocked(blocked)
     fun setCustomDns(dnsIp: String?): Int = nativeSetCustomDns(dnsIp)
+    fun setCustomDnsV6(dnsIpV6: String?): Int = nativeSetCustomDnsV6(dnsIpV6)
     fun setLanBlockedUids(uids: IntArray?) = nativeSetLanBlockedUids(uids)
+    fun resetNetworkFlows() = nativeResetNetworkFlows()
 
     /** Configures Android app UIDs completely blocked from internet access */
     fun replaceFirewallRules(source: Int, enabled: Boolean, uids: IntArray,
@@ -139,8 +142,11 @@ class KotEngineBridge {
     private external fun nativeStartStreamServer(port: Int): Int
     private external fun nativeStopStreamServer()
     private external fun nativeSetPrivateDnsBlocked(blocked: Boolean)
+    private external fun nativeSetDirectIpBlocked(blocked: Boolean)
     private external fun nativeSetCustomDns(dnsIp: String?): Int
+    private external fun nativeSetCustomDnsV6(dnsIpV6: String?): Int
     private external fun nativeSetLanBlockedUids(uids: IntArray?)
+    private external fun nativeResetNetworkFlows()
     private external fun nativeReplaceFirewallRules(source: Int, enabled: Boolean, uids: IntArray,
         domains: Array<String>, cidrs: Array<String>): Boolean
     private external fun nativeSetBlockedUids(uids: IntArray?)

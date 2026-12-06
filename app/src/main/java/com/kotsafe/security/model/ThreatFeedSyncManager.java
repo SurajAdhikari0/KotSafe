@@ -170,99 +170,7 @@ public class ThreatFeedSyncManager {
             if (delta == null) throw new java.io.IOException("Missing threat delta.");
             serverWatermark = Long.parseLong(root.getString("version")) * 1000L;
 
-            SecurityBlocklistManager blm = SecurityBlocklistManager.getInstance(mContext);
-            TiCacheDb cacheDb = TiCacheDb.getInstance(mContext);
-            FileHashDbHelper hashDb = FileHashDbHelper.getInstance(mContext);
-
-            // 1. Process Added Domains
-            JSONArray domainsAdded = delta.optJSONArray("domains_added");
-            if (domainsAdded != null) {
-                for (int i = 0; i < domainsAdded.length(); i++) {
-                    JSONObject item = domainsAdded.getJSONObject(i);
-                    String domain = item.optString("domain", "").trim().toLowerCase();
-                    String threatType = item.optString("threat_type", "malware");
-                    String family = item.optString("family", "");
-                    int confidence = item.optInt("confidence", 90);
-
-                    if (!domain.isEmpty() && confidence >= 70) {
-                        cacheDb.store(domain, "DOMAIN", "KotSafe Cloud", true, false, confidence, "MALICIOUS", threatType, family, TiCacheDb.DEFAULT_TTL_MS);
-                        if (!blm.isDomainBlocked(domain)) {
-                            blm.blockDomain(domain, "Cloud Sentinel: " + threatType + (family.isEmpty() ? "" : " (" + family + ")"), "KotSafe Cloud");
-                            added++;
-                        }
-                    }
-                }
-            }
-
-            // 2. Process Removed Domains (False-Positive Unblocking)
-            JSONArray domainsRemoved = delta.optJSONArray("domains_removed");
-            if (domainsRemoved != null) {
-                for (int i = 0; i < domainsRemoved.length(); i++) {
-                    String domain = domainsRemoved.getString(i).trim().toLowerCase();
-                    if (!domain.isEmpty()) {
-                        blm.removeCloudIndicator(domain);
-                        cacheDb.removeProviderValue(domain, "KotSafe Cloud");
-                    }
-                }
-            }
-
-            // 3. Process Added IPs
-            JSONArray ipsAdded = delta.optJSONArray("ips_added");
-            if (ipsAdded != null) {
-                for (int i = 0; i < ipsAdded.length(); i++) {
-                    JSONObject item = ipsAdded.getJSONObject(i);
-                    String ip = item.optString("ip", "").trim();
-                    String threatType = item.optString("threat_type", "c2_botnet");
-                    int confidence = item.optInt("confidence", 90);
-
-                    if (!ip.isEmpty() && confidence >= 70) {
-                        cacheDb.store(ip, "IP", "KotSafe Cloud", true, false, confidence, "MALICIOUS", threatType, "Active C2 Node", TiCacheDb.DEFAULT_TTL_MS);
-                        if (!blm.isBlocked(ip)) blm.blockIp(ip, "Cloud Sentinel C2: " + threatType, "KotSafe Cloud");
-                        added++;
-                    }
-                }
-            }
-
-            // 4. Process Added Hashes (SHA-256)
-            JSONArray hashesAdded = delta.optJSONArray("hashes_added");
-            if (hashesAdded != null) {
-                for (int i = 0; i < hashesAdded.length(); i++) {
-                    JSONObject item = hashesAdded.getJSONObject(i);
-                    String sha256 = item.optString("sha256", "").trim().toLowerCase();
-                    String threatType = item.optString("threat_type", "banking_trojan");
-                    String family = item.optString("family", "Malware Signature");
-                    int confidence = item.optInt("confidence", 99);
-
-                    if (sha256.matches("[a-f0-9]{64}") && confidence >= 70) {
-                        cacheDb.store(sha256, "HASH", "KotSafe Cloud", true, false, confidence, "MALICIOUS", threatType, family, TiCacheDb.DEFAULT_TTL_MS);
-
-                        FileHashEntry entry = new FileHashEntry();
-                        entry.fileName = family + ".apk";
-                        entry.filePath = "";
-                        entry.sha256 = sha256;
-                        entry.fileClass = FileHashEntry.FILE_CLASS_APK;
-                        entry.scanType = FileHashEntry.SCAN_TYPE_DOWNLOAD;
-                        entry.scanPriority = FileHashEntry.PRIORITY_HIGH;
-                        entry.scanStatus = FileHashEntry.SCAN_STATUS_DONE;
-                        entry.threatStatus = FileHashEntry.THREAT_MALICIOUS;
-                        entry.threatDetails = "KotSafe Cloud: " + threatType + " (" + family + ")";
-                        entry.fileLastModified = System.currentTimeMillis();
-                        hashDb.upsertFileHash(entry);
-                        added++;
-                    }
-                }
-            }
-
-            for (String key : new String[]{"ips_removed", "hashes_removed"}) {
-                JSONArray removed = delta.optJSONArray(key);
-                if (removed == null) continue;
-                for (int i=0; i<removed.length(); i++) {
-                    String value=removed.getString(i).trim().toLowerCase();
-                    cacheDb.removeProviderValue(value, "KotSafe Cloud");
-                    if ("ips_removed".equals(key)) blm.removeCloudIndicator(value);
-                    else hashDb.removeCloudHash(value);
-                }
-            }
+            added += applyCloudDeltaIndicators(mContext, delta);
             cursor = root.isNull("next_cursor") ? null : root.optString("next_cursor", null);
             if (root.optBoolean("has_more", false) && (cursor == null || cursor.isEmpty())) throw new java.io.IOException("Threat-feed continuation is missing.");
             if (conn != null) { conn.disconnect(); conn = null; }
@@ -281,6 +189,131 @@ public class ThreatFeedSyncManager {
         } finally {
             if (conn != null) {
                 try { conn.disconnect(); } catch (Exception ignored) {}
+            }
+        }
+        return added;
+    }
+
+    /**
+     * Applies signed cloud threat-intel delta indicators into local blocklists, caches,
+     * and dynamic MercenarySpywareDetector domain/JA4 tables.
+     */
+    static int applyCloudDeltaIndicators(Context context, JSONObject delta) throws Exception {
+        if (context == null || delta == null) return 0;
+        int added = 0;
+
+        SecurityBlocklistManager blm = SecurityBlocklistManager.getInstance(context);
+        TiCacheDb cacheDb = TiCacheDb.getInstance(context);
+        FileHashDbHelper hashDb = FileHashDbHelper.getInstance(context);
+
+        // 1. Process Added Domains
+        JSONArray domainsAdded = delta.optJSONArray("domains_added");
+        if (domainsAdded != null) {
+            for (int i = 0; i < domainsAdded.length(); i++) {
+                JSONObject item = domainsAdded.getJSONObject(i);
+                String domain = item.optString("domain", "").trim().toLowerCase();
+                String threatType = item.optString("threat_type", "malware");
+                String family = item.optString("family", "");
+                int confidence = item.optInt("confidence", 90);
+
+                if (!domain.isEmpty() && confidence >= 70) {
+                    cacheDb.store(domain, "DOMAIN", "KotSafe Cloud", true, false, confidence, "MALICIOUS", threatType, family, TiCacheDb.DEFAULT_TTL_MS);
+                    if (!blm.isDomainBlocked(domain)) {
+                        blm.blockDomain(domain, "Cloud Sentinel: " + threatType + (family.isEmpty() ? "" : " (" + family + ")"), "KotSafe Cloud");
+                        added++;
+                    }
+                    String typeLower = threatType.toLowerCase(java.util.Locale.ROOT);
+                    String famLower = family.toLowerCase(java.util.Locale.ROOT);
+                    if (typeLower.contains("spyware") || typeLower.contains("stalker") || typeLower.contains("mercenary")
+                            || famLower.contains("pegasus") || famLower.contains("predator") || famLower.contains("hermit")) {
+                        MercenarySpywareDetector.addDynamicMercenaryDomain(domain);
+                    }
+                }
+            }
+        }
+
+        // 2. Process Removed Domains (False-Positive Unblocking)
+        JSONArray domainsRemoved = delta.optJSONArray("domains_removed");
+        if (domainsRemoved != null) {
+            for (int i = 0; i < domainsRemoved.length(); i++) {
+                String domain = domainsRemoved.getString(i).trim().toLowerCase();
+                if (!domain.isEmpty()) {
+                    blm.removeCloudIndicator(domain);
+                    cacheDb.removeProviderValue(domain, "KotSafe Cloud");
+                }
+            }
+        }
+
+        // 3. Process Added IPs
+        JSONArray ipsAdded = delta.optJSONArray("ips_added");
+        if (ipsAdded != null) {
+            for (int i = 0; i < ipsAdded.length(); i++) {
+                JSONObject item = ipsAdded.getJSONObject(i);
+                String ip = item.optString("ip", "").trim();
+                String threatType = item.optString("threat_type", "c2_botnet");
+                int confidence = item.optInt("confidence", 90);
+
+                if (!ip.isEmpty() && confidence >= 70) {
+                    cacheDb.store(ip, "IP", "KotSafe Cloud", true, false, confidence, "MALICIOUS", threatType, "Active C2 Node", TiCacheDb.DEFAULT_TTL_MS);
+                    if (!blm.isBlocked(ip)) blm.blockIp(ip, "Cloud Sentinel C2: " + threatType, "KotSafe Cloud");
+                    added++;
+                }
+            }
+        }
+
+        // 4. Process Added Hashes (SHA-256)
+        JSONArray hashesAdded = delta.optJSONArray("hashes_added");
+        if (hashesAdded != null) {
+            for (int i = 0; i < hashesAdded.length(); i++) {
+                JSONObject item = hashesAdded.getJSONObject(i);
+                String sha256 = item.optString("sha256", "").trim().toLowerCase();
+                String threatType = item.optString("threat_type", "banking_trojan");
+                String family = item.optString("family", "Malware Signature");
+                int confidence = item.optInt("confidence", 99);
+
+                if (sha256.matches("[a-f0-9]{64}") && confidence >= 70) {
+                    cacheDb.store(sha256, "HASH", "KotSafe Cloud", true, false, confidence, "MALICIOUS", threatType, family, TiCacheDb.DEFAULT_TTL_MS);
+
+                    FileHashEntry entry = new FileHashEntry();
+                    entry.fileName = family + ".apk";
+                    entry.filePath = "";
+                    entry.sha256 = sha256;
+                    entry.fileClass = FileHashEntry.FILE_CLASS_APK;
+                    entry.scanType = FileHashEntry.SCAN_TYPE_DOWNLOAD;
+                    entry.scanPriority = FileHashEntry.PRIORITY_HIGH;
+                    entry.scanStatus = FileHashEntry.SCAN_STATUS_DONE;
+                    entry.threatStatus = FileHashEntry.THREAT_MALICIOUS;
+                    entry.threatDetails = "KotSafe Cloud: " + threatType + " (" + family + ")";
+                    entry.fileLastModified = System.currentTimeMillis();
+                    hashDb.upsertFileHash(entry);
+                    added++;
+                }
+            }
+        }
+
+        // 5. Process Added Dynamic Malicious JA4 TLS/QUIC Signatures
+        JSONArray ja4Added = delta.optJSONArray("ja4_added");
+        if (ja4Added != null) {
+            for (int i = 0; i < ja4Added.length(); i++) {
+                JSONObject item = ja4Added.getJSONObject(i);
+                String ja4 = item.optString("ja4", "").trim().toLowerCase(java.util.Locale.ROOT);
+                String family = item.optString("family", "Cloud Spyware C2 JA4");
+                int confidence = item.optInt("confidence", 85);
+                if (!ja4.isEmpty() && confidence >= 70) {
+                    MercenarySpywareDetector.addDynamicMaliciousJa4(ja4, family);
+                    added++;
+                }
+            }
+        }
+
+        for (String key : new String[]{"ips_removed", "hashes_removed"}) {
+            JSONArray removed = delta.optJSONArray(key);
+            if (removed == null) continue;
+            for (int i = 0; i < removed.length(); i++) {
+                String value = removed.getString(i).trim().toLowerCase();
+                cacheDb.removeProviderValue(value, "KotSafe Cloud");
+                if ("ips_removed".equals(key)) blm.removeCloudIndicator(value);
+                else hashDb.removeCloudHash(value);
             }
         }
         return added;
@@ -477,6 +510,8 @@ public class ThreatFeedSyncManager {
                                 MercenarySpywareDetector.addDynamicMercenaryDomain(host);
                             }
                         }
+                    } else if ("ja4".equalsIgnoreCase(iocType)) {
+                        MercenarySpywareDetector.addDynamicMaliciousJa4(iocValue, malware);
                     }
                 }
             }

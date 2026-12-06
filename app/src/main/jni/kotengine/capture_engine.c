@@ -15,6 +15,7 @@
 #include <arpa/inet.h>
 #include <poll.h>
 #include <fcntl.h>
+#include <stdatomic.h>
 
 #define MAX_PACKET 65536
 #define UPDATE_BATCH_MAX 64
@@ -60,6 +61,7 @@ struct netcap_engine {
     char socks5_proxy_ip[64];
     uint16_t socks5_proxy_port;
     bool socks5_enabled;
+    atomic_bool reset_flows_pending;
 };
 
 /* ---- minimal packet header views (network byte order on the wire) ---- */
@@ -390,6 +392,15 @@ static void *worker_main(void *arg) {
     while (e->running) {
         time_t now = time(NULL);
 
+        if (atomic_exchange(&e->reset_flows_pending, false)) {
+            if (e->fwd) {
+                netcap_forward_reset_flows(e->fwd);
+            }
+            if (e->dns_cache) {
+                netcap_dns_cache_clear(e->dns_cache);
+            }
+        }
+
         /* 1. Poll TUN fd with short 5ms timeout so we don't stall server replies */
         int prc = poll(&pfd, 1, 5);
         if (prc > 0 && (pfd.revents & POLLIN)) {
@@ -535,6 +546,41 @@ static void *worker_main(void *arg) {
                             e->stats.blocked_pkts++;
                             pthread_mutex_unlock(&e->stats_lock);
                             if (c) c->blacklisted = 1;
+                            if (p.key.proto == NETCAP_PROTO_TCP) write_tcp_rst_packet(e->tun_fd, &p);
+                            continue;
+                        }
+
+                        /* Strict Direct-IP C2 Blocking (public IP without prior DNS resolution) */
+                        bool matches_socks5 = false;
+                        if (e->socks5_enabled && e->socks5_proxy_port == p.key.dst_port && e->socks5_proxy_ip[0] != '\0') {
+                            char dst_txt[48] = {0};
+                            ip_to_string(orig_dst_ip, p.key.family, dst_txt, sizeof(dst_txt));
+                            if (strcmp(dst_txt, e->socks5_proxy_ip) == 0) matches_socks5 = true;
+                        }
+                        if (netcap_dns_policy_should_block_direct_ip(
+                                e->dns_policy, uid, orig_dst_ip, p.key.family, p.key.dst_port,
+                                c ? c->domain_name : NULL, matches_socks5)) {
+                            bool first_drop = (c && c->pkts_sent == 0 && !c->blacklisted);
+                            pthread_mutex_lock(&e->stats_lock);
+                            e->stats.blocked_pkts++;
+                            pthread_mutex_unlock(&e->stats_lock);
+                            if (c) {
+                                c->blacklisted = 1;
+                                c->pkts_sent++;
+                            }
+                            if (first_drop && e->threats && e->on_threat) {
+                                char dst_txt[48] = {0};
+                                ip_to_string(orig_dst_ip, p.key.family, dst_txt, sizeof(dst_txt));
+                                netcap_threat_alert_t alert;
+                                memset(&alert, 0, sizeof(alert));
+                                alert.type = 3; /* THREAT_TYPE_DNS_BLOCKED */
+                                alert.uid = uid;
+                                alert.timestamp_ms = (uint64_t)now * 1000;
+                                snprintf(alert.details, sizeof(alert.details),
+                                         "Blocked Direct-IP Connection (No Prior DNS): %.64s:%u",
+                                         dst_txt, (unsigned)p.key.dst_port);
+                                e->on_threat(&alert, e->threat_user_data);
+                            }
                             if (p.key.proto == NETCAP_PROTO_TCP) write_tcp_rst_packet(e->tun_fd, &p);
                             continue;
                         }
@@ -850,8 +896,16 @@ void netcap_engine_set_private_dns_blocked(netcap_engine_t *engine, bool blocked
     if (engine) netcap_dns_policy_set_block_dot(engine->dns_policy, blocked);
 }
 
+void netcap_engine_set_direct_ip_blocked(netcap_engine_t *engine, bool blocked) {
+    if (engine) netcap_dns_policy_set_block_direct_ip(engine->dns_policy, blocked);
+}
+
 int netcap_engine_set_custom_dns(netcap_engine_t *engine, const char *dns_ip) {
     return engine ? netcap_dns_policy_set_custom_dns(engine->dns_policy, dns_ip) : -1;
+}
+
+int netcap_engine_set_custom_dns_v6(netcap_engine_t *engine, const char *dns_ip_v6) {
+    return engine ? netcap_dns_policy_set_custom_dns_v6(engine->dns_policy, dns_ip_v6) : -1;
 }
 
 void netcap_engine_set_lan_blocked_uids(netcap_engine_t *engine, const int32_t *uids, size_t count) {
@@ -1011,4 +1065,14 @@ bool netcap_engine_blocks_flow(netcap_engine_t *engine, const netcap_flow_key_t 
     }
     return netcap_network_policy_blocks(engine->network_policy, c ? c->uid : -1,
         key->dst_ip, key->family, domain);
+}
+
+void netcap_engine_reset_network_flows(netcap_engine_t *engine) {
+    if (!engine) return;
+    if (engine->running) {
+        atomic_store(&engine->reset_flows_pending, true);
+    } else {
+        if (engine->fwd) netcap_forward_reset_flows(engine->fwd);
+        if (engine->dns_cache) netcap_dns_cache_clear(engine->dns_cache);
+    }
 }

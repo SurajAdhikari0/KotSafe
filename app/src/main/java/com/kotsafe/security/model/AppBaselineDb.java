@@ -42,7 +42,7 @@ import java.util.Set;
 public class AppBaselineDb extends SQLiteOpenHelper {
     private static final String TAG = "AppBaselineDb";
     private static final String DB_NAME = "app_baselines.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     public static final String TABLE_BASELINES = "app_baselines";
     public static final String COL_PACKAGE = "package_name";
@@ -53,6 +53,7 @@ public class AppBaselineDb extends SQLiteOpenHelper {
     public static final String COL_TOTAL_FLOWS = "total_flows";
     public static final String COL_KNOWN_PORTS = "known_ports";       // JSON Array of ints
     public static final String COL_KNOWN_DOMAINS = "known_domains";   // JSON Array of strings
+    public static final String COL_KNOWN_JA4 = "known_ja4";           // JSON Array of JA4 fingerprints
     public static final String COL_ANOMALY_COUNT = "anomaly_count";
 
     public static final String TABLE_ANOMALIES = "anomalous_events";
@@ -92,6 +93,7 @@ public class AppBaselineDb extends SQLiteOpenHelper {
                 + COL_TOTAL_FLOWS + " INTEGER DEFAULT 0, "
                 + COL_KNOWN_PORTS + " TEXT, "
                 + COL_KNOWN_DOMAINS + " TEXT, "
+                + COL_KNOWN_JA4 + " TEXT, "
                 + COL_ANOMALY_COUNT + " INTEGER DEFAULT 0"
                 + ");");
 
@@ -115,6 +117,14 @@ public class AppBaselineDb extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion >= 1 && oldVersion < 2) {
+            try {
+                db.execSQL("ALTER TABLE " + TABLE_BASELINES + " ADD COLUMN " + COL_KNOWN_JA4 + " TEXT;");
+                return;
+            } catch (Exception ignored) {
+                // Column already present or migration fallback needed
+            }
+        }
         db.execSQL("DROP TABLE IF EXISTS " + TABLE_BASELINES);
         db.execSQL("DROP TABLE IF EXISTS " + TABLE_ANOMALIES);
         onCreate(db);
@@ -129,6 +139,7 @@ public class AppBaselineDb extends SQLiteOpenHelper {
         public int totalFlows = 0;
         public Set<Integer> knownPorts = new HashSet<>();
         public Set<String> knownDomains = new HashSet<>();
+        public Set<String> knownJa4s = new HashSet<>();
         public int anomalyCount = 0;
 
         public boolean isKnownPort(int port) {
@@ -138,6 +149,11 @@ public class AppBaselineDb extends SQLiteOpenHelper {
         public boolean isKnownDomain(String domain) {
             if (domain == null || domain.isEmpty()) return true;
             return knownDomains.contains(domain.toLowerCase());
+        }
+
+        public boolean isKnownJa4(String ja4) {
+            if (ja4 == null || ja4.trim().isEmpty()) return true;
+            return knownJa4s.contains(ja4.trim().toLowerCase());
         }
     }
 
@@ -190,6 +206,19 @@ public class AppBaselineDb extends SQLiteOpenHelper {
                     } catch (Exception ignored) {}
                 }
 
+                int ja4Idx = cursor.getColumnIndex(COL_KNOWN_JA4);
+                if (ja4Idx >= 0) {
+                    String ja4Json = cursor.getString(ja4Idx);
+                    if (ja4Json != null && !ja4Json.isEmpty()) {
+                        try {
+                            JSONArray arr = new JSONArray(ja4Json);
+                            for (int i = 0; i < arr.length(); i++) {
+                                profile.knownJa4s.add(arr.getString(i).toLowerCase());
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+
                 return profile;
             }
         } catch (Exception e) {
@@ -217,6 +246,10 @@ public class AppBaselineDb extends SQLiteOpenHelper {
         JSONArray domArr = new JSONArray();
         for (String d : profile.knownDomains) domArr.put(d);
         cv.put(COL_KNOWN_DOMAINS, domArr.toString());
+
+        JSONArray ja4Arr = new JSONArray();
+        for (String j : profile.knownJa4s) ja4Arr.put(j);
+        cv.put(COL_KNOWN_JA4, ja4Arr.toString());
 
         db.insertWithOnConflict(TABLE_BASELINES, null, cv, SQLiteDatabase.CONFLICT_REPLACE);
     }

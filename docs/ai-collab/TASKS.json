@@ -304,5 +304,59 @@
     "status": "in progress",
     "created": "2026-12-01 16:56 IST",
     "updated": "2026-12-01 16:56 IST"
+  },
+  {
+    "id": "T035",
+    "title": "Phase 1 & 2 spyware defense: JA4 matching/drift, screen-off exfil/destination containment, native direct-IP policy, and VPN lockdown audit",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-02 22:19 IST",
+    "updated": "2026-12-02 22:36 IST"
+  },
+  {
+    "id": "T036",
+    "title": "Fix VPN Wi-Fi/SIM/roaming network switch + native socket reset + saved Exit Node Replace notification",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-02 22:49 IST",
+    "updated": "2026-12-02 23:05 IST"
+  },
+  {
+    "id": "T037",
+    "title": "Phase 3: Stalkerware audit, live JA4 feed sync, roaming IPv6 DNS, live backup probe, and 1-tap Travel Mode",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-03 08:03 IST",
+    "updated": "2026-12-03 08:13 IST"
+  },
+  {
+    "id": "T038",
+    "title": "Update in-app AI Assistant (OfflineKnowledgeEngine & KnowledgeBase) with High-Risk/Travel Mode, Direct-IP blocking, Phase 1-3 spyware/JA4/audit defenses, roaming recovery, and Exit Node Replace failover",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-03 09:22 IST",
+    "updated": "2026-12-03 09:28 IST"
+  },
+  {
+    "id": "T039",
+    "title": "Add ChatGPT connection setup and granular access choices under AI & Autonomous",
+    "detail": "User approved scoped Android UI and persisted access choices, allow-all-current-features and reset/disconnect presentation. OAuth/MCP service is not implemented; do not report a live connection or enable remote commands.",
+    "owner": "Codex",
+    "status": "in progress",
+    "created": "2026-12-03 11:10 IST",
+    "updated": "2026-12-03 11:10 IST"
+  },
+  {
+    "id": "T040",
+    "title": "Implement authenticated KotSafe ChatGPT MCP server and device integration",
+    "detail": "User approved OAuth-integrated MCP, per-user/device permissions, bounded tools, durable commands, security tests, setup docs. Build locally; no VPS deployment. Respect 15 local access selections and existing protection boundaries.",
+    "owner": "Codex",
+    "status": "in progress",
+    "created": "2026-12-03 11:19 IST",
+    "updated": "2026-12-03 21:30 IST"
   }
 ]

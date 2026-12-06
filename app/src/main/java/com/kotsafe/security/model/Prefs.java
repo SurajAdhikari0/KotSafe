@@ -106,6 +106,7 @@ public class Prefs {
     public static final String PREF_AUTO_MOVE_CLOSED = "auto_move_closed";
     public static final String PREF_BLOCK_QUIC = "block_quic_mode";
     public static final String PREF_AUTO_BLOCK_PRIVATE_DNS = "auto_block_private_dns";
+    public static final String PREF_TRAVEL_HIGH_RISK_MODE = "travel_high_risk_mode";
     public static final String PREF_APP_VERSION = "appver";
     public static final String PREF_LOCKDOWN_VPN_NOTICE_SHOWN = "vpn_lockdown_notice";
     public static final String PREF_VPN_EXCEPTIONS = "vpn_exceptions";
@@ -113,6 +114,7 @@ public class Prefs {
     public static final String PREF_PORT_MAPPING_ENABLED = "port_mapping_enabled";
     public static final String PREF_PORT_MAPPING_EXEMPTIONS = "port_mapping_exemptions";
     public static final String PREF_BLOCK_NEW_APPS = "block_new_apps";
+    public static final String PREF_BLOCK_DIRECT_IP = "block_direct_ip";
     public static final String PREF_WORKBENCHES_EXPANDED = "workbenches_expanded";
     public static final String PREF_CAPTURE_CONFIG_EXPANDED = "capture_config_expanded";
     public static final String PREF_PAYLOAD_NOTICE_ACK = "payload_notice";
@@ -397,6 +399,7 @@ public class Prefs {
     public static boolean isPrivateDnsBlockingEnabled(SharedPreferences p) { return(p.getBoolean(PREF_AUTO_BLOCK_PRIVATE_DNS, true)); }
     public static boolean lockdownVpnNoticeShown(SharedPreferences p)      { return(p.getBoolean(PREF_LOCKDOWN_VPN_NOTICE_SHOWN, false)); }
     public static boolean blockNewApps(SharedPreferences p)       { return(p.getBoolean(PREF_BLOCK_NEW_APPS, false)); }
+    public static boolean blockDirectIp(SharedPreferences p)      { return(p.getBoolean(PREF_BLOCK_DIRECT_IP, false)); }
     public static boolean isFirewallWhitelistMode(SharedPreferences p)     { return(p.getBoolean(PREF_FIREWALL_WHITELIST_MODE, false)); }
     public static boolean isFirewallScreenOffBlock(SharedPreferences p)     { return(p.getBoolean(PREF_FIREWALL_SCREEN_OFF_BLOCK, false)); }
     public static boolean isFirewallWhitelistInitialized(SharedPreferences p) { return(p.getInt(PREF_FIREWALL_WHITELIST_INIT_VER, 0) == FIREWALL_WHITELIST_INIT_VER); }

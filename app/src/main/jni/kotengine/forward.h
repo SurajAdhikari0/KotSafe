@@ -85,6 +85,10 @@ void netcap_forward_poll_replies(netcap_forward_engine_t *fwd);
  * same periodic tick as conn_table's idle sweep. */
 void netcap_forward_sweep_idle(netcap_forward_engine_t *fwd, uint32_t idle_secs);
 
+/* Resets all active UDP/TCP/ICMP backing sockets immediately on physical
+ * network change or recovery so apps rebind without waiting for idle timeout. */
+void netcap_forward_reset_flows(netcap_forward_engine_t *fwd);
+
 /* --- TCP integration point: unimplemented by design, see header note --- */
 typedef struct {
     int (*handle_syn)(const netcap_flow_key_t *key, void *user_data);

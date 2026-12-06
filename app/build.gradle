@@ -19,6 +19,12 @@ android {
         // The TV never receives a phone password or ID token. It uses this HTTPS relay only
         // for a short-lived, user-approved device-link exchange.
         buildConfigField "String", "TV_AUTH_BASE_URL", "\"https://relay.kotsafe.com\""
+        // Empty by default: connecting a device requires an explicitly configured HTTPS origin.
+        def chatgptConnectorUrl = project.findProperty('CHATGPT_CONNECTOR_URL') ?: ''
+        if (chatgptConnectorUrl && !(chatgptConnectorUrl ==~ /https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?/)) {
+            throw new GradleException('CHATGPT_CONNECTOR_URL must be an HTTPS origin without path, port, or credentials.')
+        }
+        buildConfigField "String", "CHATGPT_CONNECTOR_URL", "\"${chatgptConnectorUrl}\""
         // Pin the Ed25519 public key used to verify signed cloud threat pages. Set this
         // per release with -PTHREAT_FEED_PUBLIC_KEY=<base64 raw 32-byte key>.
         buildConfigField "String", "THREAT_FEED_PUBLIC_KEY", "\"${project.findProperty('THREAT_FEED_PUBLIC_KEY') ?: ''}\""

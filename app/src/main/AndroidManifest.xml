@@ -385,6 +385,15 @@
         </receiver>
 
         <service
+            android:name=".ai.ChatGptAgentService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-authorized device management link to the configured KotSafe ChatGPT connector" />
+        </service>
+
+        <service
             android:name=".CaptureService"
             android:permission="android.permission.BIND_VPN_SERVICE"
             android:foregroundServiceType="specialUse"

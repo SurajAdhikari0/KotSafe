@@ -130,7 +130,54 @@ int main(void) {
     assert(readable(accepted, 2000));
     assert(recv(accepted, payload, sizeof(payload), 0) == 0);
     puts("Real TCP receiver: denied SYN never arrives; existing connection closes on revocation: OK");
-    close(accepted); close(stream_receiver);
+    close(accepted);
+    assert(netcap_engine_replace_policy(engine, NETCAP_POLICY_ALLOW, false, NULL, 0, NULL, 0, NULL, 0));
+
+    /* Verify netcap_engine_reset_network_flows resets live UDP & TCP sockets + injects TCP RST */
+    struct sockaddr_in udp_addr;
+    socklen_t udp_addr_len = sizeof(udp_addr);
+    assert(getsockname(receiver, (struct sockaddr *)&udp_addr, &udp_addr_len) == 0);
+    uint16_t udp_port = ntohs(udp_addr.sin_port);
+    send_udp(tun[1], 10001, udp_port);
+    assert(readable(receiver, 2000));
+    struct sockaddr_in backing_before = {0}, backing_after = {0};
+    socklen_t blen = sizeof(backing_before);
+    assert(recvfrom(receiver, payload, sizeof(payload), 0, (struct sockaddr *)&backing_before, &blen) == 4);
+
+    send_syn(tun[1], 10001, port);
+    assert(readable(stream_receiver, 2000));
+    int accepted_reset = accept(stream_receiver, NULL, NULL);
+    assert(accepted_reset >= 0);
+
+    /* Drain SYN-ACK written to tun[1] before triggering reset */
+    uint8_t tun_pkt[256];
+    while (readable(tun[1], 50)) {
+        if (recv(tun[1], tun_pkt, sizeof(tun_pkt), 0) <= 0) break;
+    }
+
+    netcap_engine_reset_network_flows(engine);
+
+    assert(readable(accepted_reset, 2000));
+    assert(recv(accepted_reset, payload, sizeof(payload), 0) == 0);
+    int saw_rst = 0;
+    for (int i = 0; i < 8 && readable(tun[1], 500); i++) {
+        ssize_t r = recv(tun[1], tun_pkt, sizeof(tun_pkt), 0);
+        if (r >= 40 && (tun_pkt[0] >> 4) == 4 && tun_pkt[9] == 6 && (tun_pkt[33] & 0x04) != 0) {
+            saw_rst = 1;
+            break;
+        }
+    }
+    assert(saw_rst == 1);
+    close(accepted_reset);
+
+    send_udp(tun[1], 10001, udp_port);
+    assert(readable(receiver, 2000));
+    blen = sizeof(backing_after);
+    assert(recvfrom(receiver, payload, sizeof(payload), 0, (struct sockaddr *)&backing_after, &blen) == 4);
+    assert(backing_after.sin_port != backing_before.sin_port);
+    puts("Network reset closes stale TCP/UDP sockets, sends RST, and rebinds UDP: OK");
+
+    close(stream_receiver);
 
     netcap_engine_stop(engine);
     netcap_forward_destroy(forward);

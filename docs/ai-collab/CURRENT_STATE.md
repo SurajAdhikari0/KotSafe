@@ -1,4 +1,195 @@
 # Current State
+## Update — 3 December 2026, Codex T040: Oracle packaged-wheel checks and Android builds verified; live identity/ingress pending
+
+- User resumed MCP work after confirming Oracle SSH. Continued existing T040 implementation/validation authorization; its explicit no-deployment scope remains. No persistent service, DNS/tunnel route, commit/push or device command was activated.
+- Fixed an actual deployment conflict: Oracle already listens on 127.0.0.1:8787. MCP now defaults to loopback 8797, configurable by KOTSAFE_MCP_PORT. Added redacted operator-only kotsafe-mcp-check (public keys, non-example values, optional port/public OAuth discovery/PKCE/key overlap checks), a systemd startup preflight, retention prune service/timer and an Oracle installation/rollback runbook.
+- Clean dependency install found python-dotenv 1.2.1 incompatible with pydantic-settings 2.16.1; corrected to 1.2.2. Advisory scan flagged cryptography 49.0.0; tested pin is now 50.0.2 with project floor >=50.0.2. Generated requirements.lock with hashes. Final scan: 29 runtime packages, zero known vulnerability records; not a vulnerability-free guarantee.
+- Verified clean local Python 3.14: 92 tests, pip check and real official-client loopback HTTP/device-result/live-revocation test pass. Installed the built wheel and 29 hash-locked runtime wheels offline in a temporary Oracle Python 3.12.3 venv: 92 tests pass in 24.29s, peak test-process RSS 81,192 KiB. Synthetic identities/mock provider HTTP only; no TLS/IdP/ChatGPT/device/exit-node check or fleet/systemd resource-limit claim. Temporary Oracle validation directory removed; cloudflared/Intelligence/bridge/docker remained active and existing 8787 listener preserved.
+- Standard and Full-Power targeted ChatGpt* unit tests and APK assembly both succeed (14 tests per edition, zero failures/errors). This supersedes the old Gradle sandbox blocker. Default connector URL remains blank. adb devices was empty; no APK installation or hardware firewall/VPN check.
+- Reviewable offline CPython 3.12 Linux x86_64 pilot package: services/chatgpt-mcp/dist/kotsafe-mcp-oracle-pilot-20261203.tar.gz (ignored build artifact, app wheel + 29 wheels + source/tests/deploy/runbook/audit + SHA256SUMS). Archive SHA256: 65ec744001057f53a1baad6e59cd17de2c61507dddd7ddac75822d74416a60a3.
+- Live prerequisites remain: approved MCP hostname (mcp.kotsafe.com did not resolve), compatible OAuth provider (auth.kotsafe.com OIDC discovery returned 404), public key refresh, verified OAuth-sub/Firebase-UID link, actual ChatGPT installation and Android enrollment/enforcement. Optional Cloudflare measurement configuration remains unavailable unless separately provisioned. User was asked for hostname/provider; no answer during validation. T039/T040 stay in progress. See services/chatgpt-mcp/deploy/ORACLE_PILOT.md. All unrelated edits preserved.
+
+## Update — 3 December 2026, Codex T040 continuation: bounded active-exit measurements and measured-node ranking
+
+- Continued the existing user-approved MCP/device integration task. Added Android `ChatGptExitNodeProbe`, `ChatGptExitNodeRanker`, `ChatGptProbeIO`, and read-only `ChatGptSavedNodes`; updated device dispatch/session cleanup and server tool/schema/action handling. Existing gateway getter migration/route-switch side effects are avoided, and existing speedtest fallback values are not used.
+- `probe_exit_nodes` now measures only the selected eligible saved SOCKS exit with explicit local approval: 5 zero-payload HTTPS requests + 64KiB download/64KiB upload, bounded response bodies, 30-second measurement deadline, permission/account/route checks, per-device minute admission and local cooldown. Measurements are HTTPS timings and small-payload goodput including setup; they are not maximum link capacity or ICMP packet loss. No route switching/fallback or live probe was performed during development.
+- Added optional fixed Cloudflare provider client and authenticated private `/agent/probe-token`. Configure provider account API credentials only on the VPS. Each owned RUNNING probe can request one 10-minute provider token capped at 131072 bytes and restricted to the observed global exit IP. Secret account credentials/issued tokens do not enter MCP results or persistent command data. Daily pilot caps: 20 issuance attempts/owner and 1000 globally. Missing configuration/provider errors fail closed.
+- `recommend_exit_node` ranks only current-account, currently permitted saved-node samples no older than 300 seconds, with declared gaming/download score policies and raw evidence. Stale/future/missing/nonfinite/insufficient/removed/policy-ineligible samples are excluded. Single-candidate and insufficient-evidence outcomes are explicit; cached metadata is removed on device disconnect. No automatic node selection/hosting or model inference was added.
+- **Verified:** Python **65/65** security/protocol/provider tests pass (provider calls mocked); standalone JUnit **10/10** ranker/bounded-reader tests pass; limited javac check of **13** production classes passes with cached dependencies and temporary R/BuildConfig. Syntax/compileall and whitespace checks pass. No new speed/load claim for VPS. Prior 400-request synthetic test remains a local-only baseline.
+- **Not verified:** Full Gradle/APK (known sandbox wildcard-IP startup blocker), actual Android foreground/approval/network behavior, Cloudflare provisioning, external identity/domain/TLS, real ChatGPT connection, dependency advisory audit or VPS deployment. All original unrelated dirty edits preserved. See `services/chatgpt-mcp/README.md` for current supported tools and configuration. T040 remains in progress for live integration/release checks.
+
+## Update — 3 December 2026, Codex T040: MCP server and Android bridge implemented locally; deployment/runtime checks pending
+
+- User approved MCP server + device integration after scope review. New implementation: `services/chatgpt-mcp/` (Python package, 48 tests, operator CLI, tested-version constraints, systemd/HTTPS templates, synthetic load script, detailed README). No VPS deployment, commit or external messages.
+- OAuth resource server uses official MCP SDK 1.30.0 with pinned public RSA verification keys, exact issuer/audience/client and live local revocation. It requires an externally configured compatible OAuth authorization provider; no new password/login issuer or self-service consent portal was built.
+- Device enrollment additionally verifies the existing Firebase ID token and matches the signed UID to the explicit operator-linked OAuth subject. Five-minute codes are single-use; device tokens are hashed, expire in 30 days and can be revoked. Account rebinding revokes previous devices. No client-supplied UID is trusted.
+- Android: new `ChatGptDeviceSession`, `ChatGptDeviceAgent`, `ChatGptAgentService`; updated settings page/strings, build URL configuration, manifest, MainActivity resume/pause and KotSafeUserManager sign-out hooks. KeyStore-protected credentials, visible foreground link, 30-second outbound polling, local permission rechecks, device-local approval for mutations, bounded journal and result uploads. Default connector URL is blank and creates no connection.
+- Supported adapters: status, aggregate capture counters, isolated on-device rules analysis, latest scan counters, safe diagnostics, saved node metadata, engine firewall state, VPN capture state and quick scan completion. `probe_exit_nodes` has a server contract but no bounded Android adapter and fails unsupported. Model inference, active speed ranking/routing/hosting, arbitrary rule editing, raw capture/export, DNS/remediation/quarantine control remain unimplemented; permission selections never imply implementation. Actual firewall packet enforcement and VPN egress require hardware checks.
+- Verification: Python **48/48** security/protocol tests pass; real official SDK ASGI roundtrip. Local synthetic load **400/400** requests, 20 users/concurrency 8, **213.7 req/s**, **85.8 MiB** peak RSS (not VPS/TLS/relay capacity). AAPT2 compile + XML/manifest parsing and limited javac compilation of **9** changed production classes pass using cached dependencies and temporary R/BuildConfig; Python compileall and diff whitespace checks pass.
+- Full Android Gradle tests/build blocked before compilation by sandbox wildcard-IP initialization. No APK generated/installed, public dependency audit, live OAuth provider, ChatGPT installation or VPS tests performed. Keep T039/T040 in progress for those runtime/integration checks. Preserve all unrelated dirty Android/security changes.
+- Next: follow `services/chatgpt-mcp/README.md`; configure reviewed domain/TLS, OAuth provider/public keys, Firebase project/public keys and verified subject-to-UID mapping; rotate trusted keys on provider cache schedule; build Android with CHATGPT_CONNECTOR_URL, run device tests, then test ChatGPT against staging. Deployment needs explicit authorization.
+
+## Update — 3 December 2026, Codex T039: ChatGPT settings and local access choices implemented; runtime validation pending
+
+- User explicitly approved the proposed Android settings scope. Added **AI & Autonomous → Connect with ChatGPT**, a dedicated connection/setup page, and settings-search navigation.
+- Added 15 saved access categories (status, traffic, local AI, reports, diagnostics, firewall, VPN, exit nodes, scans, threat intelligence, DNS, app policies, capture tools, automation, quarantine), all off initially. Confirmed select-all writes only known categories; individual opt-out and reset supported.
+- Choices use `ChatGptAccessSettings` in a dedicated private preferences file. They do not authorize remote access, alter the in-app AI configuration, or change protections. No OAuth/MCP service exists in this task; connection remains Not connected, setup explains availability, and Disconnect remains disabled. No fake endpoint or success state.
+- Changed app files: `activities/prefs/SettingsActivity.java`, `activities/prefs/SettingsSearchDialog.java`, `res/xml/pref_ai_autonomous.xml`; new `ai/ChatGptAccessSettings.java`, `fragments/prefs/ChatGptSettingsFragment.java`, `res/xml/pref_chatgpt.xml`, `res/values/strings_chatgpt.xml`, and `test/.../ai/ChatGptAccessSettingsTest.java`.
+- Verified XML/reference/category/navigation checks, AAPT2 compilation of 3 resources, limited javac compilation of 4 changed production classes against cached dependencies/temporary R symbols, and `git diff --check`. Full Gradle build and 4 new Robolectric tests blocked before compilation by wildcard-IP initialization in sandbox. No APK build/install/deployment performed.
+- Next: run targeted Robolectric tests and assembleStandardDebug in a functioning Gradle environment, then inspect settings on a device. Real per-user OAuth/MCP and authenticated command enforcement are future work. Existing unrelated T035–T038 changes preserved.
+
+## Update — 3 December 2026, Antigravity (In-App AI Assistant Updated for All Phase 1–3, High-Risk Mode, Direct-IP & Roaming Features `T038` — Built Locally)
+
+- Updated KotSafe's in-app AI knowledge base and offline assistant in [KotSafe](file:///home/kali/Documents/KotSafe) so both instant offline guidance and Cloud/Local LLMs answer accurately about all newly built features:
+  - **[OfflineKnowledgeEngine.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/ai/OfflineKnowledgeEngine.java):**
+    - Added dedicated instant-eligible intents (`getTravelHighRiskModeGuide`, `getDirectIpBlockingGuide`, `getRoamingAndFailoverGuide`) with live state readouts (`TravelSecurityProfile.isEnabled`, `Prefs.blockDirectIp`, `Prefs.blockNewApps`, `KILL_SWITCH`, `DeviceSecurityEngine.evaluate`, and visible `GatewayTelemetry.getExitNodeIp()`).
+    - Bypassed natural-language `block ... ip` rule-builder false positives on explanatory queries (`what is block direct-ip`, `what happens ...`).
+    - Updated `getMercenarySpywareGuide`, `generateDeviceSecurityAudit`, and `getMasterCapabilitiesGuide` with Phase 1–3 JA4 signatures/drift, cloud delta `ja4_added` feeds, `2 MB`/`15 MB` screen-off exfiltration, `Always-On VPN` lock audit, privilege-chain stalkerware audit, roaming dual-stack DNS, and Exit Node **`Replace`** failover.
+  - **[KnowledgeBase.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/ai/KnowledgeBase.java):** Updated `APP_ARCHITECTURE_KNOWLEDGE` and `getFeatureExplanation(...)` for High-Risk Travel Mode, Strict Direct-IP Blocking, Roaming/`Replace` Failover, JA4 Drift, and Privilege-Chain Audit so Cloud AI & Local Qwen/Gemma/SmolLM share identical context.
+- **Verification:**
+  - `./gradlew :app:testFullPowerDebugUnitTest :app:assembleFullPowerDebug`: **BUILD SUCCESSFUL** ([OfflineKnowledgeEngineTest.java](file:///home/kali/Documents/KotSafe/app/src/test/java/com/kotsafe/security/ai/OfflineKnowledgeEngineTest.java) `13/13`, [AiAssistantSubsystemTest.java](file:///home/kali/Documents/KotSafe/app/src/test/java/com/kotsafe/security/ai/AiAssistantSubsystemTest.java) `13/13` passed); `git diff --check` clean.
+  - Note: Wireless ADB at `192.168.1.65:37229` timed out / offline on final install attempt (`task-4383`), so [KotSafe-fullPower-debug.apk](file:///home/kali/Documents/KotSafe/app/build/outputs/apk/fullPower/debug/KotSafe-fullPower-debug.apk) is ready to push once `192.168.1.65:37229` (or new ADB port) reconnects.
+
+## Update — 3 December 2026, Antigravity (KotSafe Phase 3 Security, Live Exit-Node Probe, Roaming IPv6 DNS & 1-Tap Travel Mode `T037` — Verified Locally)
+
+- Implemented **Phase 3** in [KotSafe](file:///home/kali/Documents/KotSafe) while strictly preserving **actual Exit Node IP visibility to the client** across telemetry, egress probes, and UI (local changes verified cleanly alongside `T035`/`T036`; not yet committed/pushed):
+  - **Actual Exit Node IP Visibility Invariant:** [GatewayTelemetry.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/p2p/GatewayTelemetry.java), [EgressLeakChecker.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/p2p/EgressLeakChecker.java), [TravelSecurityProfile.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/model/TravelSecurityProfile.java), and [CrossRegionInterlockSentinel.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/p2p/CrossRegionInterlockSentinel.java) keep `GatewayTelemetry.getExitNodeIp()` unmasked and visible to the client at all times (and refresh `p.exitIp` immediately upon switching replacement nodes).
+  - **Deep Stalkerware & Privilege-Chain Audit ([DeviceSecurityEngine.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/model/DeviceSecurityEngine.java)):** Correlates active `AccessibilityStalkerwareDetector.scanActiveServices(context)` hits plus non-system apps combining Notification Listeners, Device Admin privileges, overlay permission (`SYSTEM_ALERT_WINDOW`), and battery-optimization exemptions (`posture.stalkerwareThreatCount`, `posture.highRiskApps`).
+  - **Dynamic JA4 & Spyware Cloud Delta Sync ([ThreatFeedSyncManager.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/model/ThreatFeedSyncManager.java)):** `applyCloudDeltaIndicators(...)` ingests `ja4_added` entries into `MercenarySpywareDetector.addDynamicMaliciousJa4(...)` and spyware-tagged domains into `addDynamicMercenaryDomain(...)`.
+  - **Live Backup Probe & Dual-Stack IPv4/IPv6 Roaming DNS ([CrossRegionInterlockSentinel.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/p2p/CrossRegionInterlockSentinel.java), [GatewayProfileManager.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/p2p/GatewayProfileManager.java), [dns_policy.h](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/dns_policy.h), [dns_policy.c](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/dns_policy.c), [capture_engine.h](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/capture_engine.h), [capture_engine.c](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/capture_engine.c), [jni_bridge.c](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/jni_bridge.c), [KotEngineBridge.kt](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/engine/KotEngineBridge.kt), [Utils.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/Utils.java), [VpnNetworkMonitor.kt](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/vpn/VpnNetworkMonitor.kt), [CaptureService.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/CaptureService.java)):**
+    - `CrossRegionInterlockSentinel.resolveSuggestedReplacement(...)` probes up to `4` same-country (then cross-region) saved backup candidates via relay `/v1/pairings/{room}/status` (skipped on main UI thread) to prefer live online replacements when multiple backups exist.
+    - Separated `custom_dns_v4` and `custom_dns_v6` inside native `dns_policy.c` so setting roaming carrier IPv6 DNS (`Utils.getDnsServerV6` + `KotEngineBridge.setCustomDnsV6`) never clobbers IPv4 DNS rewriting (`10.215.173.2` -> `custom_dns_v4`).
+    - **Live Galaxy S25 (`SM_S931B`) Hardware Fix ([VpnNetworkMonitor.kt](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/vpn/VpnNetworkMonitor.kt)):** Live `logcat` + `dumpsys connectivity` on Android 15/16 showed `registerDefaultNetworkCallback` lacked `NET_CAPABILITY_NOT_VPN` and got shadowed by KotSafe's own `tun0`; switched `VpnNetworkMonitor` unconditionally to `NetworkRequest` with `NET_CAPABILITY_INTERNET` + `NET_CAPABILITY_NOT_VPN` and priority scoring (`Ethernet > Validated Wi-Fi > Validated Cellular > Unvalidated Internet`).
+  - **1-Tap Travel / High-Risk Mode ([TravelSecurityProfile.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/model/TravelSecurityProfile.java), [Prefs.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/model/Prefs.java), [FirewallStatus.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/fragments/FirewallStatus.java), [firewall_status.xml](file:///home/kali/Documents/KotSafe/app/src/main/res/layout/firewall_status.xml), [strings.xml](file:///home/kali/Documents/KotSafe/app/src/main/res/values/strings.xml)):** Single toggle arming Kill-Switch + Direct-IP Blocking + Block New Apps + Private DNS auto-block + Device Posture check (restoring prior Direct-IP/Block-New-Apps state on disable), while leaving the actual Exit Node IP visible to the client.
+- **Verification (local + Galaxy S25 over Wi-Fi ADB `192.168.1.65:37229`):**
+  - Host C tests `test_dns_policy` (with new dual-stack IPv4+IPv6 DNS test), `test_capture_policy`, and `test_firewall`: all passed (`exit 0`).
+  - Gradle `:app:testFullPowerDebugUnitTest` + `:app:assembleFullPowerDebug`: **BUILD SUCCESSFUL**; installed `KotSafe-fullPower-debug.apk` (`versionCode=99`, `versionName=2.1.1-beta`) onto `SM_S931B` (`192.168.1.65:37229`) and verified clean launch (`PID=24412`, zero crashes).
+
+## Update — 2 December 2026, Antigravity (Wi-Fi ↔ SIM / Roaming Recovery + Saved Exit-Node Failover `T036` — Verified Locally)
+
+- Fixed Wi-Fi ↔ SIM switches, offline/international-roaming signal loss recovery, native stale socket cleanup, and fail-closed saved exit-node failover suggestions with a `"Replace"` notification button in [KotSafe](file:///home/kali/Documents/KotSafe) (local changes verified cleanly alongside `T035`; not yet committed/pushed):
+  - **Seamless Network Switch & Roaming Signal Recovery ([VpnNetworkMonitor.kt](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/vpn/VpnNetworkMonitor.kt), [CaptureService.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/CaptureService.java), [CustomHttpProvider.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/model/backend/CustomHttpProvider.java)):**
+    - Removed the `unregister()` call inside `VpnNetworkMonitor.onLost(...)` so KotSafe keeps monitoring `ConnectivityManager` across signal dead zones and international roaming dropouts; guarded `onLost` against make-before-break Wi-Fi→SIM races (`onAvailable(sim)` before `onLost(wifi)`), used `registerDefaultNetworkCallback` on API 24+ (and `NET_CAPABILITY_INTERNET` + `NET_CAPABILITY_NOT_VPN` fallback on API 23) while ignoring `TRANSPORT_VPN` candidates, synced `LinkProperties` / carrier DNS inside `onAvailable` and `onCapabilitiesChanged`, and promoted any active fallback physical uplink before going offline.
+    - Fixed [CaptureService.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/CaptureService.java) so `registerNetworkCallbacks()` is registered whenever not pinned to a static interface or root capture — even when starting offline (`net == null`), using custom DNS (`useSystemDns == false`), or on roaming/IPv6-only carriers returning null IPv4 DNS — and calls `handleLinkProperties(...)` after monitor creation.
+    - Added `onPhysicalNetworkRouteReset()` in [CaptureService.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/CaptureService.java) (invoked via `onNetworkRouteReset`) to flush stale sockets natively while preserving `CLIENT_ENABLED`, `KILL_SWITCH`, and `127.0.0.1:8095` SOCKS5 exit-node routing, recycling `CustomHttpProvider` relay links (`Link.forceReconnect()` now resets `lastDialAttempt = 0L` so recovery dials immediately).
+  - **Native C/JNI Stale-Socket Reset ([forward.h](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/forward.h), [forward.c](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/forward.c), [capture_engine.h](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/capture_engine.h), [capture_engine.c](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/capture_engine.c), [jni_bridge.c](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/jni_bridge.c), [KotEngineBridge.kt](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/engine/KotEngineBridge.kt)):**
+    - Added `netcap_forward_reset_flows(...)` (closes stale UDP/ICMP sockets and sends `TCP_FLAG_RST | TCP_FLAG_ACK` before closing TCP sockets) triggered thread-safely via an `atomic_bool` flag drained in `capture_engine.c`'s `worker_main` (`netcap_engine_reset_network_flows`), also clearing stale `dns_cache` entries.
+  - **Fail-Closed Exit-Node Outage Alert & Saved-Node `"Replace"` Action ([CrossRegionInterlockSentinel.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/p2p/CrossRegionInterlockSentinel.java), [GatewayProfileManager.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/p2p/GatewayProfileManager.java), [GatewayTelemetry.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/p2p/GatewayTelemetry.java), [ActionReceiver.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/ActionReceiver.java), [CustomHttpProvider.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/model/backend/CustomHttpProvider.java)):**
+    - Wired `CustomHttpProvider.handleHostDropped()` (for `!isHost` clients when `CLIENT_ENABLED` is ON) to `CrossRegionInterlockSentinel.handleNodeFailure(...)`, keeping `KILL_SWITCH = true` and `CLIENT_ENABLED = true` so apps never fall back onto raw carrier/roaming IP or leak user location.
+    - Tracks last confirmed working profile & country code (`recordWorkingProfile` / `onHostRecovered`), checks saved exit nodes (preferring same-country saved nodes via `getFailoverCandidate(..., true)` first, then falling back to cross-region saved nodes), and posts a high-priority notification with a **`"Replace"`** action button (`ACTION_SWITCH_REGION`) + **`"Wait (... Protected)"`** (`ACTION_WAIT_REGION`), or a **`"Traffic Blocked"`** alert with **`"Stay Blocked"`** if zero backups are saved.
+    - Fixed `executeCrossRegionSwitch(...)` (triggered by `"Replace"`) to reset `GatewayTelemetry.resetHostGraceForSwitch()`, clear stale notification, call `CaptureService.resetNetworkFlows()`, and reconnect relay loopback/WebSocket to the chosen replacement token.
+- **Verification (local):**
+  - Host C tests `test_capture_policy` and `test_firewall` (including new live TCP/UDP/RST `netcap_engine_reset_network_flows` test in [test_capture_policy.c](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/test_capture_policy.c)): all passed (`exit 0`).
+  - Targeted tests (`VpnNetworkMonitorTest`, `CrossRegionInterlockFailoverTest`, `P2PFailoverAndCountryLockTest`): `12/12` passed.
+  - Full `:app:testStandardDebugUnitTest` + `:app:assembleStandardDebug` (with NDK CMake build across `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`): **BUILD SUCCESSFUL**.
+
+## Update — 2 December 2026, Antigravity (KotSafe Android Phase 1 & 2 Advanced Spyware Defense `T035` — Verified Locally)
+
+- Implemented **Phase 1 (Signal Correlation & Containment)** and **Phase 2 (Proactive Native C Direct-IP Blocking & Posture Hardening)** in [KotSafe](file:///home/kali/Documents/KotSafe) (local changes verified cleanly; not yet committed/pushed):
+  - **JA4 Signature Matching & Per-App Drift ([MercenarySpywareDetector.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/model/MercenarySpywareDetector.java), [AppBaselineDb.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/model/AppBaselineDb.java), [ThreatFeedSyncManager.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/model/ThreatFeedSyncManager.java)):**
+    - Wired `ja4` inside `inspectNetworkFlow(...)` against `KNOWN_MALICIOUS_JA4` + dynamic `addDynamicMaliciousJa4(...)` feed entries (`MERCENARY_JA4_FINGERPRINT` score `10`), upgraded `AppBaselineDb` (`DB_VERSION = 2` non-destructive `ALTER TABLE` adding `known_ja4`), and added per-app JA4 baseline learning + suspicious stack drift detection (`JA4_TLS_STACK_DRIFT` score `8`, missing SNI/ALPN / high-entropy shift) while excluding multi-engine browser baselines cleanly.
+    - Cleaned the dummy placeholder SHA-256 hash out of [commercial_spyware_pegasus.json](file:///home/kali/Documents/KotSafe/app/src/main/assets/rules/commercial_spyware_pegasus.json).
+  - **Screen-Off Covert Beacons, Low-Tier Exfiltration & Safe Containment ([BackgroundExfiltrationSentinel.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/model/BackgroundExfiltrationSentinel.java), [ResponseEngine.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/security/response/ResponseEngine.java)):**
+    - Added jitter-tolerant screen-off `CovertBeaconTracker` (`4+` high-entropy pulses while locked, up to `35%` jitter, `SCREEN_OFF_COVERT_BEACON` score `9`) and dual-tier screen-off exfiltration alerting (`2 MB` `ATTACK_PATTERN`/`MEDIUM` for non-exempt untrusted apps with 30-min cooldown + `15 MB` `MALWARE`/`HIGH`).
+    - Added `ResponseEngine.containAppOrDestination(...)` so verified Google/browser apps stay un-isolated for OS stability while still blocking suspicious C2 destinations (`blockDestination`) and logging containment.
+  - **Native C Strict Direct-IP (No-DNS) Blocking & VPN Lockdown Audit ([dns_policy.h](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/dns_policy.h), [dns_policy.c](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/dns_policy.c), [capture_engine.c](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/capture_engine.c), [jni_bridge.c](file:///home/kali/Documents/KotSafe/app/src/main/jni/kotengine/jni_bridge.c), [KotEngineBridge.kt](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/engine/KotEngineBridge.kt), [CaptureService.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/CaptureService.java), [Prefs.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/model/Prefs.java), [FirewallStatus.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/fragments/FirewallStatus.java), [DeviceSecurityEngine.java](file:///home/kali/Documents/KotSafe/app/src/main/java/com/kotsafe/security/model/DeviceSecurityEngine.java)):**
+    - Added `netcap_dns_policy_set_block_direct_ip` / `netcap_dns_policy_should_block_direct_ip` in C to drop external raw public-IP outbound flows from user UIDs (`>= 10000`) with empty DNS cache/domain (`c->domain_name[0] == '\0'`), safely exempting LAN/multicast, DNS ports `53`/`5353`, custom DNS IPs, and active SOCKS5 proxies; added live opt-in toggle (`block_direct_ip`) in `firewall_status.xml` + `firewall_preferences.xml`.
+    - Added `isVpnLockdownEnabled` check (`always_on_vpn_app` & `always_on_vpn_lockdown`) to `DeviceSecurityEngine.evaluate()`.
+- **Verification (local):**
+  - `git diff --check` clean; host C test `test_dns_policy.c` (`dns_policy.c` + `capture_engine.c` `-Wall -Wextra` compile): passed cleanly.
+  - Gradle `:app:testStandardDebugUnitTest` across 5 suites (`SpywareDefensePhase1And2Test` `5/5`, `Phase1And2SecurityFeaturesTest` `4/4`, `ProcessSecurityInspectorTest` `1/1`, `IpsEngineTest` `8/8`, `ConnectionsRegisterTest` `22/22`): **40/40 passed**.
+  - Gradle `:app:assembleStandardDebug`: **BUILD SUCCESSFUL** (compiled Java/Kotlin + CMake NDK native libraries across `arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`).
+
+## Update — 2 December 2026, Antigravity (Floating Animated Phone Showcase & Portrait Lightbox Viewer — Live `6cb2c78`)
+
+- Committed (`kotsafe-site` `6cb2c78` on `origin/main`), synced live to Hostinger (`~/domains/kotsafe.com/public_html`, `HOST_HEAD=6cb2c78`), restored `backend/.env` (`chmod 600`, `1772` bytes) after the Git webhook sync, ran `php backend/artisan optimize:clear`, and verified live on `https://kotsafe.com`:
+  - **Cleaned Floating Phone Showcase (`#screens` / `.shots`, `style.css?v=20261202e`):** Removed the outer boxy `.shot-card` / `.shot-frame` double-card wrappers so each phone floats directly on the background cleanly like the original silhouette, while retaining the symmetric full-width 4-column desktop grid (`max-width: 1360px`, `[46, 47, 46]px` gaps on `1440×900`, `28px` even stagger, `28px` tablet gap, `20px` mobile carousel). Added smooth `shotFloat` staggered idle levitation (pauses on hover and respects `prefers-reduced-motion: reduce`), plus `-1.3deg` angled hover lift (`translateY(-10px) scale(1.02)`) with ambient cobalt/mint glow and `Zoom ↗` badge.
+  - **Centered Portrait Lightbox Viewer (`#lb`):** Fixed the stretched ~`92vw` dialog bug that left a blank right void behind portrait screenshots. Tightened `#lb` to `width: min(430px, 92vw)` with blurred backdrop, `@keyframes lbZoomIn` open animation, `.lb-shell` glass header (`#lb-step`, `#lb-title`), Prev (`‹`) / Next (`›`) / Close (`×`) controls (`background: var(--bg2)` for crisp light/dark button contrast), `ArrowLeft` / `ArrowRight` / `Esc` / backdrop-click support, and smooth image swap transition (`.is-swapping`).
+- **Verification (local + live production):**
+  - `node tests/threat-intel.test.cjs` (`11/11` passed), `node tests/dashboard.test.cjs` (`7/7` passed), `git diff --check` clean.
+  - Live HTTP checks: `HOME=200`, `STYLE=200` (`style.css?v=20261202e`), `CHALLENGE=200` & `FINAL_CHALLENGE=200` (`https://kotsafe.com/api/captcha/challenge`).
+  - Live headless Chromium (`1440×900`): `shotFloat` active on `.shot-media`, `4` floating cards (`overflowX: -15`), `#lb` centered at `430×701px` with `Prev`/`Next` cycling cleanly (`Home` → `Traffic`), `0` console/page errors, and live screenshots (`live_v2_screens.png`, `live_v2_lb.png`) visually inspected.
+
+## Update — 2 December 2026, Antigravity (Homepage Phone Showcase Un-Congested, Premium Polish & Silent Empty IOC Suggestions — Live `e61afe8`)
+
+- Committed (`kotsafe-site` `e61afe8` on `origin/main`), synced live to Hostinger (`~/domains/kotsafe.com/public_html`, `HOST_HEAD=e61afe8`), restored `backend/.env` (`chmod 600`, `1772` bytes), ran `php backend/artisan optimize:clear`, and verified live on `https://kotsafe.com`:
+  - **Symmetric, Uncrowded 4-Column Phone Showcase (`#screens` / `.shots`, `?v=20261202d`):** Replaced the left-aligned `250px` staggered flex strip with a centered full-width 4-column desktop grid (`max-width: 1360px`, `gap: clamp(32px, 3.2vw, 48px)` → `[46, 47, 46]px` gaps with symmetric `43px` outer margins on `1440×900`, 2 columns with `28px` gap on tablets `<=1120px`, horizontal snap rail with `20px` gap on mobile `<=700px`), `.shot-frame` hardware bezels, `.shot-notch`, hover `Zoom ↗` pills, numbered screen tags, and click/keyboard lightbox `#lb` support.
+  - **Repaired & Polished Homepage ([index.html](file:///home/kali/Documents/kotsafe-website/kotsafe-site/index.html), [style.css](file:///home/kali/Documents/kotsafe-website/kotsafe-site/assets/style.css)):** Removed the duplicated `#community` / `<footer>` / unclosed `<script>` block, restored `#business` (`.gb`), `#download` (`Get KotSafe v2.4.5` + SHA-256 checksums), `#fp-consent-dialog`, `#docs`, `#blog`, and working bottom widgets (`#apps`, `#fl`, `#dt`), plus scoped `body.ks-home` polish (subtle ambient grid, `.hero-kicker`, `.phone2`/`.fx` depth, carded `.stats`, `.c`, `.steps`, `.fl`, carded FAQ `details` accordions, dark/light parity).
+  - **Threat Intel Silent Empty Suggestions (`threat-intel.html` `?v=20261202j`, [threat-intel-core.js](file:///home/kali/Documents/kotsafe-website/kotsafe-site/assets/threat-intel-core.js), [tests/threat-intel.test.cjs](file:///home/kali/Documents/kotsafe-website/kotsafe-site/tests/threat-intel.test.cjs)):** Removed hardcoded `PRESET_SUGGESTIONS`, kept `#ti-suggestions` hidden on empty focus/clear, suggested only contextual actions for the typed IOC plus matching lookups from that tab's in-memory `sessionTrail`, and verified visitor search isolation.
+- **Verification (local + live production):**
+  - `node --check assets/threat-intel-core.js`, `node --check assets/threat-intel.js`, `node tests/threat-intel.test.cjs` (`11/11`), `node tests/dashboard.test.cjs` (`7/7`), `git diff --check`: all passed.
+  - Live production checks: `HOME=200`, `STYLE=200` (`style.css?v=20261202d`), `TI_HTML=200`, `TI_CORE=200` (`threat-intel-core.js?v=20261202j`), `CHALLENGE=200` (`https://kotsafe.com/api/captcha/challenge`); live headless Chromium on `https://kotsafe.com/` (`4` identical `300×693` `.shot-card` tiles, `[46, 47, 46]px` gaps, `hasDownload: true`, `overflowX: -15`, live screenshot visually inspected) and `https://kotsafe.com/threat-intel` (`emptyHidden: true`, `typedShown: true` for `example.com`, `clearedHidden: true`, `0` console/page errors).
+
+## Update — 2 December 2026, Antigravity (Threat Intel VirusTotal/OTX-Style Omnibox Input — Live `909268f`)
+
+- Redesigned the IOC input box on [threat-intel.html](file:///home/kali/Documents/kotsafe-website/kotsafe-site/threat-intel.html) (`?v=20261202i`), [threat-intel.css](file:///home/kali/Documents/kotsafe-website/kotsafe-site/assets/threat-intel.css), and [threat-intel.js](file:///home/kali/Documents/kotsafe-website/kotsafe-site/assets/threat-intel.js), committed (`kotsafe-site` `909268f` on `origin/main`), and deployed live to `https://kotsafe.com/threat-intel`:
+  - **Single-Row Auto-Expanding Omnibox (`.ti-omnibox`):** Replaced the `rows="3"` multi-line scrollbar textarea with a `~57.5px` single-bar search shell (left magnifying glass icon, single-line `textarea#ti-input`, clean inline clear `×`, inline `Inspect` gradient CTA, crisp placeholder `"Search domain, URL, IP, or hash…"`), auto-expanding smoothly up to `176px` only on `Shift+Enter` or multi-line batch pastes (`resizeInput()`), plus plain `Enter` to submit single IOCs.
+  - **Floating Detached Suggestions (`#ti-suggestions`):** Moved `#ti-suggestions` out of flow to a detached elevated popover (`position: absolute; top: calc(100% + 8px); z-index: 60`) with `backdrop-filter`, zero double scrollbars, and zero shell height expansion when opened; removed inner `textarea:focus` ring overlap and aligned mobile `<svg>` + `<textarea>` cleanly on row 1.
+- **Verification (local + live production):**
+  - `node --check assets/threat-intel.js`, `tests/threat-intel.test.cjs` (`11/11`), `tests/dashboard.test.cjs` (`7/7`), `git diff --check`: all passed.
+  - Headless Chromium (`1440x960` Dark & Light + `390x844` Mobile): `shellH: 57.5` (unchanged when `#ti-suggestions` opens), `hasVertScroll: false`, `overflowX: 0` on mobile, `0` console errors, screenshots visually verified.
+  - Hostinger deploy: synced files (`909268f`), restored `backend/.env` (`chmod 600`, `1772` bytes), ran `php backend/artisan optimize:clear`, and verified live `HTTP 200` on `/threat-intel` (`?v=20261202i`, `ti-omnibox`), `/assets/threat-intel.css?v=20261202i`, `/assets/threat-intel.js?v=20261202i`, and `/api/captcha/challenge`.
+
+## Update — 2 December 2026, Antigravity (Blurred Pricing Section Overlay — Live `4886350`)
+
+- Temporarily blurred and locked the pricing plans section in [pricing.html](file:///home/kali/Documents/kotsafe-website/kotsafe-site/pricing.html), committed (`kotsafe-site` `4886350` on `origin/main`), and deployed live to `https://kotsafe.com/pricing`:
+  - Wrapped `.switch-container`, `.pricing-grid` (4 tier cards), and `.table-section` inside `.pricing-paused-wrap > .pricing-paused-blur[aria-hidden="true"][inert]` (`filter: blur(11px)`, `opacity: 0.45`, `pointer-events: none`) so all blurred controls are non-interactive and un-blurring later is a single wrapper removal.
+  - Added frosted `.pricing-paused-overlay` / `.pricing-paused-card` (`"Pricing plans are paused for now"`, `"Download Free Beta"` → `/#download`, `"Back to Home"` → `/`), keeping header, hero, FAQ, and footer clear.
+- **Verification (local + live production):**
+  - `git diff --check`: clean; headless Chromium (`1440x960` Dark & Light + `390x844` Mobile) verified clean blur + overlay contrast, `inert: true`, `0` console/page errors, `0` horizontal overflow (`overflowX <= 0`), and visually inspected screenshots.
+  - Hostinger deploy: synced `pricing.html` (`4886350`), restored `backend/.env` (`chmod 600`, `1772` bytes), ran `php backend/artisan optimize:clear`, and verified live `HTTP 200` on `https://kotsafe.com/pricing` (`pricing-paused-blur`, `"Pricing plans are paused for now"`) and `https://kotsafe.com/api/captcha/challenge`.
+
+## Update — 2 December 2026, Antigravity (Continuous Drag Validation + Brute-Force & Session Hardening — Live `734fedd`)
+
+- Committed (`kotsafe-site` `734fedd` on `origin/main`) and deployed live to `https://kotsafe.com` the continuous slide CAPTCHA upgrade alongside IP-binding, customer lockout, adaptive CAPTCHA, and session-only web login:
+  - **Shared Widget (`assets/kotsafe-shield.js`, `assets/kotsafe-shield.css`, `login.html` `?v=20261202c`, rebuilt `admin/` `index-Bf7wuASc.js`):**
+    - Removed single-click instant completion on track clicks (`onTrackClick`) and unhandled clicks (`onThumbPointerUp`).
+    - Added dashed right-side target slot (`.ks-captcha-slot`), thumb shake/nudge animation (`ks-shield-nudge`) when clicked without dragging, partial-drag snap-back (`< 88%`), and continuous drag tracking (`drag_ms >= 80`, `drag_steps >= 4`, `max_pct >= 88`), plus accessible multi-step `ArrowRight`/`ArrowLeft` keyboard control (`role="slider"`).
+  - **Backend Hardening (`AdminCaptchaController.php`, `AdminCaptchaService.php`, `AdminSessionController.php`, `UserController.php`, `routes/api.php`, `AdminOperationsTest.php`):**
+    - Validated `drag_ms` (`60..120000`), `drag_steps` (`4..5000`), and `max_pct` (`85..100`) on `POST /api/captcha/verify` & `/api/admin/captcha/verify`.
+    - Bound challenges/tokens to client IP SHA-256 digest (`ipDigest`), extended `5`-failure / `10`-min `429 locked: true` lockout to customer accounts + `(email, IP)` pairs, added adaptive CAPTCHA after `3` failures on headerless `/api/user/login`, isolated `throttle` prefixes (`captcha_challenge`, `captcha_verify`, `user_login`, `admin_session`), omitted `localStorage` bearer tokens on `X-KotSafe-Web-Login: 1`, and moved web `/v1/license/*` routes to stateful session support (`login.html`, `profile.html`).
+- **Verification (local + live production):**
+  - `AdminOperationsTest.php`: `22 passed (140 assertions)`; `admin.test.mjs` (`11/11`); `npm run package:admin` (`vite build`); `dashboard.test.cjs` (`7/7`); `git diff --check` clean.
+  - Hostinger (`HOST_HEAD=734fedd`): restored `backend/.env` (`chmod 600`, `1772` bytes), ran `php backend/artisan optimize:clear`, confirmed HTTP `200` on `/login`, `/profile`, `/admin/`, `assets/kotsafe-shield.{js,css}?v=20261202c`, HTTP `422` rejection on synthetic `drag_steps=1` verify payloads, and verified **live** in headless Chromium against `https://kotsafe.com/login` (`afterEndClick` rejected, `afterFullDrag` → `Verified · 736 ms`, `Sign in` enabled) and `https://kotsafe.com/admin/` (`afterEndClick` rejected, `afterFullDrag` → `Verified · 668 ms`).
+
+## Update — 2 December 2026, Antigravity (Hardened Brute-Force Lockout, IP-Bound CAPTCHA & Session-Only Web Login — Local Ready to Deploy)
+
+- Implemented prioritized brute-force and session-hijacking hardening across `kotsafe-site` (local only, not yet pushed/deployed live):
+  - **IP-Bound CAPTCHA Tokens (`AdminCaptchaService.php`, `AdminCaptchaController.php`, `AdminSessionController.php`):** Included SHA-256 hash of client IP in the HMAC challenge signature and stored `ipDigest` with verified tokens so cross-IP replay/farming fails verification (`422`).
+  - **Customer Brute-Force Lockout, Adaptive CAPTCHA & Isolated Rate Buckets (`UserController.php`, `routes/api.php`):**
+    - Extended `5`-failure / `15`-min rolling lockout (`10`-min `429` block) from admin-only to all accounts + IP/email pairs; resets counters on successful login.
+    - Enforced adaptive CAPTCHA (`422 captcha_required: true`) after `3` failures even on raw `/api/user/login` requests lacking browser headers.
+    - Isolated `throttle` buckets (`captcha_challenge`, `captcha_verify`, `user_login`, `admin_session`) so CAPTCHA refreshes never starve `/user/login` or `/admin/session` rate limits.
+  - **Session-Only Web Login (`UserController.php`, `login.html`, `profile.html`, `routes/api.php`):** Suppressed `365`-day `chrome-extension` bearer token generation when `X-KotSafe-Web-Login: 1` is sent; removed `localStorage.token` writes/reads from `login.html` and `profile.html` (`buildLicenseAuthFetch` uses Firebase ID tokens or stateful `HttpOnly` `laravel_session` + `X-XSRF-TOKEN`); enabled `StartSession + EnsureFrontendRequestsAreStateful` on web `/v1/license/*` routes (`/my-license`, `/apply-to-account`, `/account-activate`, `/my-license/devices/*`, `/checkout`).
+- **Verification (local):**
+  - `AdminOperationsTest.php`: `21 passed (137 assertions)` (includes `test_captcha_tokens_are_bound_to_client_ip_and_reject_cross_ip_replay`, `test_customer_brute_force_triggers_adaptive_captcha_then_lockout`, and no-token assertion on `test_web_user_login_enforces_shared_captcha_single_use`).
+  - `admin.test.mjs` (`11/11` passed), `dashboard.test.cjs` (`7/7` passed), inline script VM syntax check (`login.html`, `profile.html`), and `git diff --check`: all passed.
+- **Next:** Awaiting user confirmation to commit, push, and deploy live to `https://kotsafe.com`.
+
+## Update — 2 December 2026, Antigravity (Shared "KotSafe Shield" CAPTCHA + Stateless CSRF Fix — Live `02abcc3`)
+
+- Refactored **KotSafe Shield** into ONE shared implementation (`assets/kotsafe-shield.js`, `assets/kotsafe-shield.css`) and shared backend service/controller (`AdminCaptchaService`, `AdminCaptchaController`), fixed the live `419 CSRF token mismatch.` bug on `/login`, committed (`kotsafe-site` `02abcc3` on `origin/main`), and deployed live to `https://kotsafe.com/admin/` and `https://kotsafe.com/login`:
+  - **Root Cause & Fix (`backend/routes/api.php`, `assets/kotsafe-shield.js`, `login.html`):** Moved `/captcha/challenge`, `/captcha/verify`, `/admin/captcha/challenge`, and `/admin/captcha/verify` out of the stateful Sanctum `StartSession` middleware group into the stateless public group (no session/CSRF cookies needed since PoW challenges use server HMAC + Cache), attached `XSRF-TOKEN` in `assets/kotsafe-shield.js` when present, and added CSRF cookie bootstrap + `X-XSRF-TOKEN` to `POST /api/user/login` fallback in `login.html` (`?v=20261202b`).
+  - **Verification (local + live Chromium):**
+    - `admin.test.mjs` (`11/11` passed), `npm run package:admin` (`vite build` packaged `index-CMJMZqye.js`), `AdminOperationsTest.php` (`19 passed, 114 assertions`), `git diff --check` clean.
+    - Hostinger deploy: confirmed `HOST_HEAD=02abcc3`, restored `backend/.env` (`chmod 600`, `1772` bytes), ran `php backend/artisan optimize:clear`, and verified **live** in headless Chromium against `https://kotsafe.com/login` (`ks-captcha-verified`, `Verified · 218 ms`, `submitDisabled: false`, `0` CAPTCHA/CSRF errors) and `https://kotsafe.com/admin/` (`ks-captcha-verified`, `Verified · 233 ms`).
+
+## Update — 2 December 2026, Antigravity (Self-Hosted Admin CAPTCHA "KotSafe Shield" — Live `5156a05`)
+
+- Implemented, committed (`kotsafe-site` `5156a05` on `origin/main`), and deployed live to Hostinger (`https://kotsafe.com/admin/`) KotSafe's own self-hosted cryptographic CAPTCHA (`KotSafe Shield`, zero third-party keys/widgets) for Administrator Console authentication (`/admin/` Email+Password & Social OAuth):
+  - **Backend (`AdminCaptchaService.php`, `AdminCaptchaController.php`, `routes/api.php`, `UserController.php`, `AdminSessionController.php`):**
+    - `GET /api/admin/captcha/challenge` (`throttle:30,1`, `Cache-Control: no-store`): Issues HMAC-SHA256 signed single-use challenge (`id`, `salt`, `difficulty: 4`, `expires_at`, `sig`, `CHALLENGE_TTL = 300s`).
+    - `POST /api/admin/captcha/verify` (`throttle:20,1`, `Cache-Control: no-store`): Consumes single-use challenge via `Cache::pull()`, verifies HMAC + SHA-256 `salt:nonce` prefix proof (`0000`), and returns single-use `captcha_token` (`VERIFIED_TTL = 180s`).
+    - Enforced `AdminCaptchaService::consumeVerifiedToken()` on `POST /api/user/login` when `X-KotSafe-Admin-Console: 1` and on `POST /api/admin/session` (`422` `captcha_required: true`), leaving regular customer mobile/desktop logins unaffected.
+  - **Admin SPA (`admin-source/src/admin/AdminCaptcha.jsx`, `Login.jsx`, `api.mjs`, `admin.css` -> packaged to `admin/`):**
+    - Built modern tactile **KOTSAFE SHIELD** slider + 1-click + keyboard-accessible WebCrypto SHA-256 PoW component (`Verified · <ms>`, `↻` refresh, dark/light styling).
+    - Gated `Continue securely` and Google/GitHub/Microsoft OAuth buttons on verified `captcha_token`, exempted `/admin/captcha/verify` from the pre-login reauth confirmation modal in `api.mjs`, and preserved pending token across `signInWithRedirect` via `sessionStorage` (`ks_admin_pending_captcha`).
+- **Verification (local + live production):**
+  - `cd admin-source && npm run package:admin`: `tests/admin.test.mjs` (`11/11` passed, `0` skipped) + `vite build` (`dist/assets/index-1bPo54fB.js`, `dist/assets/index-BoRJ2LSk.css`) cleanly packaged into `admin/`.
+  - `cd backend && php artisan test tests/Feature/AdminOperationsTest.php`: `18 passed (106 assertions)` (including replay rejection & standard non-admin login bypass check).
+  - `git diff --check`: clean; Chromium CDP (`1440x960` + `390x844`) verified idle & emerald verified state (`Verified · 1536 ms`), `0` errors, `0` overflow.
+  - Hostinger deploy + live HTTPS verification: synced compiled `admin/` (`index-1bPo54fB.js`, `index-BoRJ2LSk.css`) and backend CAPTCHA files via SCP, restored `backend/.env` (`chmod 600`, `1772` bytes), ran `php backend/artisan optimize:clear`, and verified `GET /admin/` -> `200` (`index-1bPo54fB.js`), `GET /admin/assets/index-1bPo54fB.js` -> `200`, `GET /api/admin/captcha/challenge` -> `200` (`difficulty: 4`, `sig`), and `POST /api/user/login` with `X-KotSafe-Admin-Console: 1` without `captcha_token` -> `422` (`captcha_required: true`).
+
 ## Update — 2 December 2026, Antigravity (Full-Width Evidence Map, Number Dock, Compact Mode & Center Spotlight Exchange — Live `a7a045f`)
 
 - De-congested the Evidence Map and added numbered interaction + center spotlight exchange (`kotsafe-site` commit `a7a045f` on `origin/main` + live on Hostinger):
@@ -253,7 +444,7 @@
   - UI & Developer Options: Added "Match Exit Node GPS Location" toggle with setup dialog guiding users to select KotSafe as the Mock Location app.
 - Verification: Added `ExitNodeGpsRouterTest.java` (passed). Full unit test suite passed. Assembled `./gradlew assembleFullPowerDebug` cleanly. Installed onto connected device (`7f55c189`), verified UI switches on both Host and Client tabs, and confirmed Mock Location dialog trigger.
 
-Last updated: 2026-11-20 11:18 IST by Antigravity
+Last updated: 2026-12-03 21:40 IST by Codex
 
 ## Goal right now
 Task T025 completed: Exit Node GPS Geo-Matching implemented, tested, and deployed in Full-Power edition.
@@ -262,140 +453,7 @@ Task T025 completed: Exit Node GPS Geo-Matching implemented, tested, and deploye
 None. All tasks through T025 completed and verified.
 
 ## Stopped at
-- Completed Task T025:
-  - Added `ACCESS_MOCK_LOCATION` in `app/src/fullPower/AndroidManifest.xml`.
-  - Created `ExitNodeGpsRouter.java` managing mock location injection.
-  - Streamed genuine Exit Node GPS coordinates in `P2PExitNodeService.java` and ingested them in `CustomHttpProvider.java`.
-  - Added UI toggles in `activity_p2p_hub.xml`, `P2PHubActivity.java`, and `personal_gateway_preferences.xml`.
-  - Installed `KotSafe-fullPower-debug.apk` on physical device (`7f55c189`).
-- Completed Task T024:
-  - Demoted probabilistic Bloom filter hits from irreversible malware blocks to `THREAT_SUSPICIOUS` triage candidates in `AntivirusScanEngine.java`.
-  - Removed Bloom filter false-positive triggers from `SecurityBlocklistManager.isHashBlocked` and `isFastBlocked`.
-  - Added `isHashProbableThreat` for advisory pre-filtering.
-  - Hardened `DownloadFolderWatcher.java` to distinguish between verified threat feed signatures and Bloom filter candidates.
-  - Added unit test `BloomFilterTriagePolicyTest.java` and verified zero false-positive block rules.
-- Completed Task T023:
-  - Created new Display preference category:
-    - Added `ic_cat_display.xml` squircle gradient vector icon with monitor/display glyph.
-    - Added `display_customization_settings` entry in `root_preferences.xml` with title "Display" and summary "Customize homepage security pills, workbench tools, cards & navigation".
-    - Created `pref_display_customization.xml` preference screen with switches for:
-      - Security Posture Indicators: Firewall On (`pref_display_pill_firewall`), Antivirus Armed (`pref_display_pill_antivirus`), SOC & ML Armed (`pref_display_pill_soc_ml`), Ask AI Copilot (`pref_display_pill_ask_ai`), P2P Mesh Ready (`pref_display_pill_p2p_mesh`), VPN-Only Mode (`pref_display_pill_vpn_only`).
-      - Security Workbench Quick Tools: App Rules (`pref_display_action_app_rules`), HTTP Log (`pref_display_action_http_log`), App Gate (`pref_display_action_app_gate`), PCAP Logs (`pref_display_action_pcap_logs`).
-      - P2P Mesh & Navigation: P2P Encrypted Mesh Card (`pref_display_card_p2p_mesh`), Bottom Navigation P2P Tab (`pref_display_nav_p2p`).
-      - Reset: "Reset to Default Layout" (`pref_display_reset_defaults`) resetting all keys to `true` with confirmation dialog.
-    - Implemented `DisplaySettingsFragment.java` handling preference hierarchy and reset actions.
-    - Routed `display_customization_settings` in `SettingsActivity.java`.
-    - Added search indexing for Display and homepage layout keywords in `SettingsSearchDialog.java`.
-  - Responsive Home Screen Layout:
-    - Added row identifiers `posture_row_1`, `posture_row_2`, `posture_row_3`, and `workbench_action_tools_row` in `status.xml`.
-    - In `StatusFragment.java`, implemented `applyDisplayPreferences(View root)` and `adjustPillPair(...)`:
-      - Default state: preserves exact margins (`marginEnd=5dp`, `marginStart=5dp`) and visual styling.
-      - Disabling one pill in a pair: dynamically removes inner margin (`0dp`) so the remaining pill expands full width seamlessly.
-      - Disabling both pills in a row: collapses the row (`View.GONE`).
-      - Disabling all pills: collapses the entire posture bar container.
-      - Disabling workbench quick tools: `LinearLayout` automatically distributes remaining items evenly across row via `layout_weight="1"`.
-      - Disabling P2P mesh card: sets `p2p_mesh_section` to `View.GONE`.
-      - Re-evaluates layout dynamically on `onViewCreated()`, `onResume()`, and `onSharedPreferenceChanged()`.
-  - Dynamic Bottom Navigation Bar:
-    - In `MainActivity.java`, dynamically toggles `R.id.nav_bottom_p2p` visibility based on `KEY_NAV_P2P`.
-    - Material `BottomNavigationView` automatically recalculates item positions and distributes the remaining 4 items (`Home`, `Firewall`, `Antivirus`, `Settings`) evenly.
-  - Verification:
-    - Unit test `DisplayCustomizationTest.java` verifying key uniqueness, default enabled states, toggle persistence, and reset behavior (BUILD SUCCESSFUL).
-    - Full test suite `./gradlew testStandardDebugUnitTest` passed (32 actionable tasks, BUILD SUCCESSFUL).
-    - Assembled `./gradlew assembleStandardDebug` (BUILD SUCCESSFUL).
-    - Installed on connected physical device (`7f55c189`), verified settings navigation, toggle behavior, responsive navbar adaptation, and verified preferences in shared preferences XML.
-  - Exit Node Profile Renaming & Security Sanitization:
-    - Added `renameProfile(context, profileId, newName)` and `isValidProfileName(name)` in `GatewayProfileManager.java`.
-    - Enforced maximum 20 characters length and strict regex whitelisting `^[a-zA-Z0-9 _.-]{1,20}$`.
-    - Rejects injection attacks (HTML, script tags, SQL, command substitution chars).
-    - Added pencil edit icon (`btn_edit_profile_name`) in `activity_p2p_hub.xml` and wired `showRenameProfileDialog()` in `P2PHubActivity.java`.
-    - Added "Rename Active" option in `P2PExitNodeSettings.java` profile selection dialog.
-  - Quick Settings Tile Hardening (`PersonalGatewayTileService.java`):
-    - Added auto-start/restart of `CaptureService` with `CaptureSettings` on tile toggle.
-    - Added mutual exclusivity guard against `EXIT_ENABLED` (shows warning toast and sets state to `Tile.STATE_UNAVAILABLE`).
-    - Bound dynamic active node name and transport mode ("Direct P2P" vs "Relay") as tile subtitle on Android Q+.
-  - Local Wi-Fi / Hotspot Direct Routing (`DirectPunchCoordinator.java`):
-    - Added RFC 1918/link-local detector `isPrivateOrLocalIp()`.
-    - Partitioned punch candidates to prioritize `Candidate.Type.LAN` and private IPs.
-    - Implemented zero-delay local burst pings immediately upon socket creation before waiting for STUN resolution.
-    - Updated `startRelayModeHotSwapProbe()` to probe local LAN targets first for sub-2ms direct local handoff.
-  - 1-Tap Cloud Auto-Discovery (Strictly Same-Account Only):
-    - In `CloudSyncManager.java`, updated `publishP2PNodeState()` to synchronize `isHostingExitNode`, `pairingBundle`, and `exitNodeIp` into `users/{myUid}/devices/{deviceId}`.
-    - Added `clearP2PNodeState()` on Exit Node shutdown.
-    - Added `listenForSameAccountExitNodes()` strictly scoped to `users/{myUid}/devices` to guarantee 100% account isolation (external accounts cannot auto-discover).
-    - In `P2PHubActivity.java`, added auto-discovered node card with "⚡ 1-Tap Connect" button that pairs, configures ciphers, and auto-arms the VPN tunnel without requiring any QR code.
-  - Unit Tests:
-    - Created `P2PProfileAndDiscoveryTest.java` verifying 20-character profile validation, attack rejection, and private IP subnet detection.
-    - Verified `./gradlew testStandardDebugUnitTest` (BUILD SUCCESSFUL).
-    - Verified `./gradlew assembleStandardDebug` (BUILD SUCCESSFUL).
-    - Deployed and verified on physical test device (`7f55c189`).
-- Completed Task T020:
-  - Fixed P2P bidirectional routing across distinct physical devices and network carriers:
-    - Samsung Galaxy S25 (`RZGLA0HTXJV`) on Airtel Mobile Data as Exit Node with OPPO Reno 4 Pro (`7f55c189`) on BSNL Wi-Fi as Client: Egress verified as `117.99.135.98` (Bharti Airtel Ltd.).
-    - OPPO Reno 4 Pro on BSNL Wi-Fi as Exit Node with Samsung Galaxy S25 on Airtel Mobile Data as Client: Egress verified as `117.201.212.90` (BSNL / National Internet Backbone).
-  - Decoupled Host identity from scanned client profiles: Host credentials strictly saved to `HOST_PAIRING_BUNDLE` and `HOST_BACKEND_PAIRING_TOKEN` in `GatewayPreferenceKeys.java` to prevent room collisions and `PERMISSION_DENIED` errors on Firestore `p2p_nodes/{room}`.
-  - Implemented strict mutual exclusivity between Exit Node (Host) mode and Client mode in `P2PHubActivity.java`, `P2PExitNodeSettings.java`, and `StatusFragment.java`. Activating one mode blocks the other with an explanatory warning dialog.
-  - Resolved `ClassCastException: java.lang.Integer cannot be cast to java.lang.String` in `Prefs.java` by adding resilient type handling for `getSocks5ProxyPort`, `getCollectorPort`, and `getHttpServerPort`.
-  - Added auto-arm VPN capture logic on Client mode activation and `P2PHubActivity.onResume()`.
-  - Implemented cross-account security warning dialog: When connecting to an exit node hosted by a different KotSafe account, a security advisory dialog is presented explaining the third-party traffic routing implications, with explicit "Trust & Connect" and "Cancel" buttons.
-  - Verified `./gradlew testStandardDebugUnitTest` (BUILD SUCCESSFUL) and `./gradlew assembleStandardDebug` (BUILD SUCCESSFUL).
-  - Deployed and validated live on physical devices.
-- Completed Task T019:
-  - Resolved sign-in failure ("Could not verify account security settings. Check your connection and retry") in `KotSafeUserManager.loadSignInChallenge()` by gracefully handling unprovisioned profiles (`PERMISSION_DENIED` / `NOT_FOUND`) and adding `Source.DEFAULT` fallback.
-  - Added `createdAt` timestamp in `CloudSyncManager.syncUserOnAuth()`.
-  - Created `ic_cat_tv.xml` vector icon matching the settings squircle gradient design.
-  - Added `pref_connect_kotsafe_tv` preference in `root_preferences.xml`.
-  - Bound dynamic visibility in `SettingsActivity.java` so "Connect KotSafe TV" is strictly shown only after a user successfully signs in and is hidden in guest mode or unauthenticated sessions.
-  - Handled click on `pref_connect_kotsafe_tv` to launch `TvLinkActivity` for scanning QR code or entering device pairing codes.
-  - Included TV item in `SettingsSearchDialog.java` only for authenticated non-guest sessions.
-  - Verified `./gradlew testStandardDebugUnitTest` and assembled `./gradlew assembleStandardDebug` (BUILD SUCCESSFUL).
-  - Installed and verified on test phone `RZGLA0HTXJV` (`Success`).
-- Completed Task T018:
-  - Guarded `isAdmin()` with `exists()` check in `firestore.rules` and allowed nested `rules` subcollection access.
-  - Added official domain protection for `kotsafe.com`, `firebaseio.com`, `firebaseapp.com`, `google.com`, `android.com` in `SecurityBlocklistManager.java`.
-  - Added dual cross-device rule sync in `CloudSyncManager.java` (listening to both `cloudFirewallRules` array and `rules` subcollection).
-  - Customized HTTP block screen in `FirewallBlockHttpServer.java` with "Blocked by user" UI, explanation, and link to `kotsafe.com/dashboard`.
-  - All unit tests verified via `./gradlew testStandardDebugUnitTest` (BUILD SUCCESSFUL).
-- Completed Task T017:
-  - Added dual `uid` and `ownerUid` keys in `CloudSyncManager.publishP2PNodeState()`.
-  - Verified `./gradlew testStandardDebugUnitTest` (BUILD SUCCESSFUL).
-- Completed Task T016:
-  - Bound dynamic Threat Intelligence and On-Device ML posture pill (`mPostureTiText` / `mPostureTiIcon`) in `StatusFragment.java`.
-  - Added live `QuarantineVaultManager` count to Antivirus radar workbench subtext.
-  - Added "GRADE A" health badge to Privacy Scorecard workbench card.
-  - Upgraded `showSocSentinelDialog()` in `StatusFragment.java` to showcase the complete 5-layer on-device ML & Bloom filter stack.
-  - Updated `DefenderManager.java` to reflect live On-Device ML and Banking Overlay Guard protection.
-  - Added `Utils.openWebLink()` and Google Play compliant legal disclaimer links (`Terms` & `Privacy Policy`) in `LoginActivity.java` and `activity_login.xml`.
-  - Verified `./gradlew testStandardDebugUnitTest` (BUILD SUCCESSFUL).
-  - Verified `./gradlew assembleStandardDebug` across all 4 ABIs (BUILD SUCCESSFUL).
-- Fully implemented and verified all 5 advanced security modules:
-  1. **Module 1 (Ultra-Compact Offline Bloom Filter)**:
-     - Implemented `OfflineMalwareBloomFilter.java`: 64 KB bitset (524,288 bits) encoding 50,000+ hashes using Kirsch-Mitzenmacher MurmurHash3 probes.
-     - < 50 nanoseconds lookup speed with zero false negatives and < 0.8% false positive rate.
-     - Integrated into `SecurityBlocklistManager.java`, `AntivirusScanEngine.java`, and `DownloadFolderWatcher.java`.
-     - Verified with comprehensive test suite in `OfflineMalwareBloomFilterTest.java`.
-  2. **Module 2 (Commercial Packer & Hidden Payload Detector)**:
-     - Implemented `AndroidPackerDetector.java`: Detects 360 Jiagu, Bangcle SecApk, Tencent Legu, Baidu Protect, DexProtector, Alibaba Ijiami, SecNeo DexHelper, APKProtect, NetEase Dun, Medusah, and Nagravision.
-     - Inspects assets for cloaked/disguised executable payloads (e.g. `dex\n` magic or nested ZIP/JAR containers disguised as `.png`, `.jpg`, `.mp3`).
-     - Integrated into `DexStructuralParser.java`, `AntivirusScanEngine.java`, and `DownloadFolderWatcher.java`.
-     - Verified with `AndroidPackerDetectorTest.java`.
-  3. **Module 3 (Active Banking & Crypto Overlay Shield)**:
-     - Implemented `BankingOverlayGuard.java`: Monitors focus and window state changes across 120+ protected banking, UPI, and crypto applications.
-     - Detects untrusted third-party apps attempting to draw floating windows (`TYPE_APPLICATION_OVERLAY`, `FLAG_NOT_TOUCHABLE`) over active financial sessions.
-     - Integrated into `BrowserAccessibilityService.java`.
-     - Verified with `BankingOverlayGuardTest.java`.
-  4. **Module 4 (On-Device Network & DGA ML Classifier)**:
-     - Implemented `NetworkMlClassifier.java`: Evaluates Shannon entropy, consonant-to-vowel distribution, digit density, and consonant clusters in < 5 microseconds without heap allocation.
-     - Integrated into `ConnectionsRegister.java` for local RFC 1035 DNS sinkholing (`0.0.0.0`) and `SecurityBlocklistManager.java`.
-     - Verified with `NetworkMlClassifierTest.java`.
-  5. **Module 5 (Oracle VPS Automated Upstream Threat Ingestion Crawler)**:
-     - Deployed `/opt/kotsafe-intelligence/upstream_threat_crawler.py` on Oracle VPS (`130.210.16.110`).
-     - Periodically polls threat feeds, compiles the 64 KB `offline_bloom.bin` using MurmurHash3, and saves indicators.
-     - Configured and activated `kotsafe-threat-crawler.service` and `kotsafe-threat-crawler.timer` running every 6 hours.
-     - Resolved Hostinger resource monitor 503 by adding `RESOURCE_MONITOR_SECRET` to `.env`; `kotsafe-monitor.service` verified exit code 0 / SUCCESS.
-  6. **Android Build Verification**:
-     - All 551+ unit tests passed with 0 failures, 0 errors.
-     - `assembleStandardDebug` succeeded, producing `KotSafe-standard-debug.apk` (32.6 MB).
+Previous run ended; see latest automatic handoff in PROGRESS.md.
 
 ## Stopped at
 - Hostinger Cloud Gateway (`193.203.185.182` / `kotsafe.com`):
@@ -416,7 +474,7 @@ None. All tasks through T025 completed and verified.
   - Client-side threat queries seamlessly utilize `https://kotsafe.com/api/v1/threat-intel/lookup`.
 
 ## Next steps
-1. Upload `KotSafe-standard-release.aab` to Google Play Console when ready to publish update.
+1. T040 continuation: active-route probe and fresh-node ranking implemented; optional Cloudflare provider-token API with byte/IP/quota controls. 65 Python and 10 Java tests pass, limited 13-class Android compile pass. No live probing, provider API calls, deployment or APK. Read updated MCP README/current state; remaining identity/domain/TLS/provider setup and live device/ChatGPT checks. Preserve unrelated dirty edits.
 
 ## Decisions made
 - Adopted Amnesty International MVT capability model for mobile forensics:

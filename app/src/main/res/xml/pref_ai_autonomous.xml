@@ -20,6 +20,14 @@
             app:fragment="com.kotsafe.security.fragments.prefs.AiProtectionSettings" />
 
         <Preference
+            app:key="chatgpt_settings"
+            app:title="@string/chatgpt_settings_title"
+            app:summary="@string/chatgpt_settings_summary"
+            app:icon="@drawable/ic_pref_ai_engine"
+            app:iconSpaceReserved="true"
+            app:fragment="com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment" />
+
+        <Preference
             android:key="threat_intel_settings"
             app:title="@string/threat_intel_apis"
             app:summary="@string/threat_intel_apis_desc"

@@ -29,6 +29,13 @@
             app:iconSpaceReserved="false" />
 
         <SwitchPreference
+            app:key="block_direct_ip"
+            app:title="@string/block_direct_ip"
+            app:summary="@string/block_direct_ip_summary"
+            app:defaultValue="false"
+            app:iconSpaceReserved="false" />
+
+        <SwitchPreference
             app:key="firewall_screen_off_block"
             app:title="@string/firewall_screen_off_block"
             app:summary="@string/firewall_screen_off_block_summary"

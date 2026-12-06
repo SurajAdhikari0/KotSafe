@@ -1,0 +1,13 @@
+# Provision the IdP separately; these are configuration examples, never working credentials.
+KOTSAFE_MCP_ORIGIN=https://mcp.example.com
+# 8787 is already occupied on the Oracle host. Keep this loopback-only.
+KOTSAFE_MCP_PORT=8797
+KOTSAFE_OAUTH_ISSUER=https://auth.example.com/realms/kotsafe
+KOTSAFE_OAUTH_JWKS_FILE=/etc/kotsafe-mcp/public-jwks.json
+KOTSAFE_OAUTH_CLIENT_IDS=registered-chatgpt-client-id
+KOTSAFE_MCP_DATABASE=/var/lib/kotsafe-mcp/state.sqlite3
+KOTSAFE_FIREBASE_PROJECT=your-existing-firebase-project
+KOTSAFE_FIREBASE_JWKS_FILE=/etc/kotsafe-mcp/firebase-public-jwks.json
+# Optional: required only for active exit measurements. Keep this token on the VPS.
+# KOTSAFE_CLOUDFLARE_ACCOUNT_ID=your-32-character-hex-account-id
+# KOTSAFE_CLOUDFLARE_API_TOKEN=load-from-a-private-service-environment

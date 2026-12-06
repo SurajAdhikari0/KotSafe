@@ -187,6 +187,17 @@ public class SettingsSearchDialog extends BottomSheetDialogFragment {
 
         // 🤖 1. AI & Autonomous Cyber Defense
         mAllItems.add(new SearchItem(
+                "chatgpt_settings",
+                ctx.getString(R.string.chatgpt_settings_title),
+                ctx.getString(R.string.chatgpt_settings_summary),
+                "AI Defense",
+                R.drawable.ic_pref_ai_engine,
+                ActionType.FRAGMENT,
+                com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment.class,
+                "chatgpt connect integration connector permissions access local ai all features mcp"
+        ));
+
+        mAllItems.add(new SearchItem(
                 "ai_protection_settings",
                 ctx.getString(R.string.ai_protection_title),
                 ctx.getString(R.string.ai_protection_summary),

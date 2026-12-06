@@ -446,8 +446,15 @@ public class MainActivity extends BaseActivity {
     }
 
     @Override
+    protected void onPause() {
+        com.kotsafe.security.ai.ChatGptDeviceAgent.pause(this);
+        super.onPause();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        com.kotsafe.security.ai.ChatGptDeviceAgent.resume(this);
         // In Home / MainActivity, the top bar is top_brand_bar (light/white in day mode),
         // so status bar icons MUST be black (!isNight) so they are clearly visible!
         boolean isNight = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;

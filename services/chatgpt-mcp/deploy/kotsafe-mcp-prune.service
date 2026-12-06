@@ -1,0 +1,23 @@
+[Unit]
+Description=Prune expired KotSafe MCP pilot data
+After=kotsafe-mcp.service
+
+[Service]
+Type=oneshot
+User=kotsafe-mcp
+Group=kotsafe-mcp
+WorkingDirectory=/opt/kotsafe-mcp
+EnvironmentFile=/etc/kotsafe-mcp/environment
+ExecStart=/opt/kotsafe-mcp/.venv/bin/kotsafe-mcp-admin prune
+StateDirectory=kotsafe-mcp
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=128M
+TimeoutStartSec=60

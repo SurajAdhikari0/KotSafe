@@ -39,6 +39,9 @@ public class DeviceSecurityEngine {
         public boolean isAdbEnabled = false;
         public boolean isDeveloperOptionsEnabled = false;
         public boolean isVpnActive = false;
+        public boolean isVpnLockdownEnabled = false;
+        public int stalkerwareThreatCount = 0;
+        public List<String> highRiskApps = new ArrayList<>();
         public List<String> positiveFactors = new ArrayList<>();
         public List<String> riskWarnings = new ArrayList<>();
         public List<String> actionableRecommendations = new ArrayList<>();
@@ -202,6 +205,28 @@ public class DeviceSecurityEngine {
             posture.positiveFactors.add("Process & memory integrity verified (No Frida/tampering)");
         }
 
+        // 7. Android System Always-On VPN & Block-Without-VPN Leak Lock Audit
+        try {
+            boolean vpnRunning = com.kotsafe.security.CaptureService.isServiceActive();
+            posture.isVpnActive = vpnRunning;
+            String alwaysOnApp = Settings.Secure.getString(context.getContentResolver(), "always_on_vpn_app");
+            int alwaysOnLockdown = Settings.Secure.getInt(context.getContentResolver(), "always_on_vpn_lockdown", 0);
+            boolean isKotSafeAlwaysOn = context.getPackageName().equals(alwaysOnApp);
+            posture.isVpnLockdownEnabled = isKotSafeAlwaysOn && alwaysOnLockdown == 1;
+
+            if (posture.isVpnLockdownEnabled) {
+                posture.positiveFactors.add("System Always-On VPN leak lock ('Block connections without VPN') active");
+            } else {
+                score -= 8;
+                posture.riskWarnings.add("System 'Block connections without VPN' leak lock is off");
+                posture.actionableRecommendations.add(
+                        "Enable Always-On VPN and 'Block connections without VPN' in Android VPN Settings to prevent pre-VPN or reboot leaks.");
+            }
+        } catch (Exception ignored) {}
+
+        // 8. Phase 3 Deep Stalkerware & Privilege-Chain Audit
+        score -= auditStalkerwareAndPrivilegeChains(context, posture);
+
         posture.overallScore = Math.max(10, Math.min(100, score));
 
         if (posture.overallScore >= 90) {
@@ -215,5 +240,106 @@ public class DeviceSecurityEngine {
         }
 
         return posture;
+    }
+
+    /**
+     * Correlates active Accessibility stalkerware threats alongside Notification Listeners,
+     * Device Admin privileges, overlay/battery exemptions, and sideload installer lineage
+     * on non-system packages.
+     */
+    static int auditStalkerwareAndPrivilegeChains(Context context, DevicePosture posture) {
+        if (context == null || posture == null) return 0;
+        int penalty = 0;
+        String selfPkg = context.getPackageName();
+        java.util.LinkedHashSet<String> flaggedPkgs = new java.util.LinkedHashSet<>();
+
+        try {
+            List<AccessibilityStalkerwareDetector.StalkerwareThreat> a11yThreats =
+                    AccessibilityStalkerwareDetector.scanActiveServices(context);
+            for (AccessibilityStalkerwareDetector.StalkerwareThreat t : a11yThreats) {
+                if (t == null || t.isSystemApp || t.isWhitelisted) continue;
+                if (t.isThreat() && !selfPkg.equals(t.packageName)) {
+                    flaggedPkgs.add(t.packageName);
+                    posture.riskWarnings.add("Stalkerware / Accessibility Risk: " + t.packageName
+                            + (t.stalkerwareFamily != null && !t.stalkerwareFamily.isEmpty() ? " (" + t.stalkerwareFamily + ")" : ""));
+                }
+            }
+        } catch (Exception ignored) {}
+
+        // Collect Notification Listener & Device Admin package sets
+        java.util.Set<String> notifListeners = new java.util.HashSet<>();
+        try {
+            String rawListeners = Settings.Secure.getString(context.getContentResolver(), "enabled_notification_listeners");
+            if (rawListeners != null && !rawListeners.isEmpty()) {
+                for (String flat : rawListeners.split(":")) {
+                    android.content.ComponentName cn = android.content.ComponentName.unflattenFromString(flat.trim());
+                    if (cn != null && !selfPkg.equals(cn.getPackageName())) {
+                        notifListeners.add(cn.getPackageName());
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
+        java.util.Set<String> activeAdmins = new java.util.HashSet<>();
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) context.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            if (dpm != null && dpm.getActiveAdmins() != null) {
+                for (android.content.ComponentName cn : dpm.getActiveAdmins()) {
+                    if (cn != null && !selfPkg.equals(cn.getPackageName())) {
+                        activeAdmins.add(cn.getPackageName());
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
+        android.os.PowerManager pmgr = (android.os.PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        android.content.pm.PackageManager pm = context.getPackageManager();
+        if (pm != null && (!notifListeners.isEmpty() || !activeAdmins.isEmpty())) {
+            java.util.Set<String> candidates = new java.util.HashSet<>(notifListeners);
+            candidates.addAll(activeAdmins);
+            for (String pkg : candidates) {
+                if (flaggedPkgs.contains(pkg)) continue;
+                try {
+                    android.content.pm.PackageInfo pInfo = pm.getPackageInfo(pkg, android.content.pm.PackageManager.GET_PERMISSIONS);
+                    if (pInfo == null || pInfo.applicationInfo == null) continue;
+                    boolean isSystem = (pInfo.applicationInfo.flags & (android.content.pm.ApplicationInfo.FLAG_SYSTEM
+                            | android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0;
+                    if (isSystem) continue;
+
+                    int anchors = 0;
+                    if (notifListeners.contains(pkg)) anchors++;
+                    if (activeAdmins.contains(pkg)) anchors++;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pmgr != null && pmgr.isIgnoringBatteryOptimizations(pkg)) {
+                        anchors++;
+                    }
+                    if (pInfo.requestedPermissions != null) {
+                        for (String perm : pInfo.requestedPermissions) {
+                            if ("android.permission.SYSTEM_ALERT_WINDOW".equals(perm)) {
+                                anchors++;
+                                break;
+                            }
+                        }
+                    }
+                    if (anchors >= 2) {
+                        flaggedPkgs.add(pkg);
+                        posture.riskWarnings.add("High-privilege chain on non-system app: " + pkg
+                                + (activeAdmins.contains(pkg) ? " [Device Admin]" : "")
+                                + (notifListeners.contains(pkg) ? " [Notification Reader]" : ""));
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+
+        if (!flaggedPkgs.isEmpty()) {
+            posture.highRiskApps.addAll(flaggedPkgs);
+            posture.stalkerwareThreatCount = flaggedPkgs.size();
+            penalty = Math.min(30, flaggedPkgs.size() * 15);
+            posture.actionableRecommendations.add(
+                    "Audit flagged non-system apps (" + android.text.TextUtils.join(", ", flaggedPkgs)
+                            + ") and revoke Accessibility, Notification Reader, or Device Admin permissions.");
+        } else {
+            posture.positiveFactors.add("No active stalkerware accessibility or privilege-chain abuse detected");
+        }
+        return penalty;
     }
 }

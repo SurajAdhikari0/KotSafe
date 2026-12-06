@@ -86,6 +86,8 @@ public class FirewallStatus extends Fragment implements MenuProvider {
     private TextView mModeDesc;
     private ImageView mModeIcon;
     private SwitchMaterial mSwitchBlockNewApps;
+    private SwitchMaterial mSwitchBlockDirectIp;
+    private SwitchMaterial mSwitchTravelHighRisk;
     private Blocklist mBlocklist;
     private MatchList mWhitelist;
     private int mOkColor, mWarnColor, mGrayColor;
@@ -133,6 +135,8 @@ public class FirewallStatus extends Fragment implements MenuProvider {
         mModeDesc = view.findViewById(R.id.mode_info_desc);
         mModeIcon = view.findViewById(R.id.mode_info_icon);
         mSwitchBlockNewApps = view.findViewById(R.id.switch_block_new_apps);
+        mSwitchBlockDirectIp = view.findViewById(R.id.switch_block_direct_ip);
+        mSwitchTravelHighRisk = view.findViewById(R.id.switch_travel_high_risk);
 
         mOkColor = ContextCompat.getColor(ctx, R.color.ok);
         mWarnColor = ContextCompat.getColor(ctx, R.color.warning);
@@ -167,6 +171,40 @@ public class FirewallStatus extends Fragment implements MenuProvider {
         View rowBlockNew = view.findViewById(R.id.row_block_new_apps);
         if (rowBlockNew != null && mSwitchBlockNewApps != null) {
             rowBlockNew.setOnClickListener(v -> mSwitchBlockNewApps.toggle());
+        }
+
+        // ── Block Direct-IP (No DNS) Switch ──
+        if (mSwitchBlockDirectIp != null) {
+            mSwitchBlockDirectIp.setChecked(Prefs.blockDirectIp(mPrefs));
+            mSwitchBlockDirectIp.setOnCheckedChangeListener((btn, isChecked) -> {
+                mPrefs.edit().putBoolean(Prefs.PREF_BLOCK_DIRECT_IP, isChecked).apply();
+                CaptureService.setDirectIpBlocked(isChecked);
+            });
+        }
+        View rowBlockDirectIp = view.findViewById(R.id.row_block_direct_ip);
+        if (rowBlockDirectIp != null && mSwitchBlockDirectIp != null) {
+            rowBlockDirectIp.setOnClickListener(v -> mSwitchBlockDirectIp.toggle());
+        }
+
+        // ── 1-Tap Travel / High-Risk Mode Switch ──
+        if (mSwitchTravelHighRisk != null) {
+            mSwitchTravelHighRisk.setChecked(com.kotsafe.security.model.TravelSecurityProfile.isEnabled(ctx));
+            mSwitchTravelHighRisk.setOnCheckedChangeListener((btn, isChecked) -> {
+                com.kotsafe.security.model.TravelSecurityProfile.ActivationStatus st =
+                        com.kotsafe.security.model.TravelSecurityProfile.setEnabled(ctx, isChecked);
+                if (mSwitchBlockDirectIp != null) mSwitchBlockDirectIp.setChecked(st.directIpBlocked);
+                if (mSwitchBlockNewApps != null) mSwitchBlockNewApps.setChecked(Prefs.blockNewApps(mPrefs));
+                if (isChecked) {
+                    String note = st.alwaysOnLockdownActive
+                            ? "Travel Shield active · Always-On Lock ON"
+                            : "Travel Shield active · Tip: enable 'Block connections without VPN' in Android Settings";
+                    android.widget.Toast.makeText(ctx, note, android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+        View rowTravelHighRisk = view.findViewById(R.id.row_travel_high_risk);
+        if (rowTravelHighRisk != null && mSwitchTravelHighRisk != null) {
+            rowTravelHighRisk.setOnClickListener(v -> mSwitchTravelHighRisk.toggle());
         }
 
         // Show blocked connections on card tap
@@ -420,6 +458,9 @@ public class FirewallStatus extends Fragment implements MenuProvider {
 
         if (mSwitchBlockNewApps != null) {
             mSwitchBlockNewApps.setChecked(Prefs.blockNewApps(mPrefs));
+        }
+        if (mSwitchBlockDirectIp != null) {
+            mSwitchBlockDirectIp.setChecked(Prefs.blockDirectIp(mPrefs));
         }
 
         int liveBlocked = (reg != null) ? reg.getNumBlockedConnections() : 0;

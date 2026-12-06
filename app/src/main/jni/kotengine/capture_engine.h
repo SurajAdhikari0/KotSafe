@@ -118,7 +118,9 @@ uint32_t netcap_engine_get_conn_payload(netcap_engine_t *engine, const netcap_fl
 
 /* DNS and Network Policy configuration */
 void netcap_engine_set_private_dns_blocked(netcap_engine_t *engine, bool blocked);
+void netcap_engine_set_direct_ip_blocked(netcap_engine_t *engine, bool blocked);
 int netcap_engine_set_custom_dns(netcap_engine_t *engine, const char *dns_ip);
+int netcap_engine_set_custom_dns_v6(netcap_engine_t *engine, const char *dns_ip_v6);
 void netcap_engine_set_lan_blocked_uids(netcap_engine_t *engine, const int32_t *uids, size_t count);
 
 /* Port and Proxy Redirection configuration */
@@ -156,6 +158,9 @@ void netcap_engine_clear_blocked_domains(netcap_engine_t *engine);
 /* Records reply packets and feeds DNS answers into cache */
 void netcap_engine_record_reply_data(netcap_engine_t *engine, const netcap_flow_key_t *key,
                                      const uint8_t *payload, uint32_t payload_len, uint32_t total_wire_bytes);
+
+/* Resets stale forwarded flows and cached DNS entries on underlying network change */
+void netcap_engine_reset_network_flows(netcap_engine_t *engine);
 
 #ifdef __cplusplus
 }

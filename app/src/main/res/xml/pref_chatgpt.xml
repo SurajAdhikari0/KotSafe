@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory app:title="@string/chatgpt_connection_category">
+        <Preference
+            app:key="chatgpt_connection_status"
+            app:title="@string/chatgpt_not_connected"
+            app:summary="@string/chatgpt_pending_summary"
+            app:selectable="false"
+            app:iconSpaceReserved="false" />
+        <Preference
+            app:key="chatgpt_connect"
+            app:title="@string/chatgpt_connect_title"
+            app:summary="@string/chatgpt_connect_summary"
+            app:icon="@drawable/ic_pref_ai_engine"
+            app:iconSpaceReserved="true" />
+        <Preference
+            app:key="chatgpt_disconnect"
+            app:title="@string/chatgpt_disconnect_title"
+            app:summary="@string/chatgpt_disconnect_summary"
+            app:enabled="false"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory app:title="@string/chatgpt_access_category">
+        <Preference
+            app:key="chatgpt_access_summary"
+            app:title="@string/chatgpt_access_choices_title"
+            app:selectable="false"
+            app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            app:key="chatgpt_allow_all"
+            app:title="@string/chatgpt_allow_all_title"
+            app:summary="@string/chatgpt_allow_all_summary"
+            app:persistent="false"
+            app:defaultValue="false"
+            app:iconSpaceReserved="false" />
+        <Preference
+            app:key="chatgpt_reset_access"
+            app:title="@string/chatgpt_reset_title"
+            app:summary="@string/chatgpt_reset_summary"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+    <PreferenceCategory app:key="chatgpt_view_access" app:title="@string/chatgpt_view_category" />
+    <PreferenceCategory app:key="chatgpt_control_access" app:title="@string/chatgpt_control_category" />
+    <PreferenceCategory app:key="chatgpt_advanced_access" app:title="@string/chatgpt_advanced_category" />
+    <PreferenceCategory app:title="@string/chatgpt_privacy_category">
+        <Preference
+            app:title="@string/chatgpt_privacy_title"
+            app:summary="@string/chatgpt_privacy_summary"
+            app:selectable="false"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+</PreferenceScreen>

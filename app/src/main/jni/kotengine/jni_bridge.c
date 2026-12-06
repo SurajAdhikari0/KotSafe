@@ -391,6 +391,14 @@ Java_com_kotsafe_security_engine_KotEngineBridge_nativeSetPrivateDnsBlocked(JNIE
     }
 }
 
+JNIEXPORT void JNICALL
+Java_com_kotsafe_security_engine_KotEngineBridge_nativeSetDirectIpBlocked(JNIEnv *env, jobject thiz, jboolean blocked) {
+    (void)env; (void)thiz;
+    if (g_ctx.engine) {
+        netcap_engine_set_direct_ip_blocked(g_ctx.engine, (bool)blocked);
+    }
+}
+
 JNIEXPORT jint JNICALL
 Java_com_kotsafe_security_engine_KotEngineBridge_nativeSetCustomDns(JNIEnv *env, jobject thiz, jstring dnsIp) {
     (void)thiz;
@@ -398,6 +406,16 @@ Java_com_kotsafe_security_engine_KotEngineBridge_nativeSetCustomDns(JNIEnv *env,
     const char *c_dns = dnsIp ? (*env)->GetStringUTFChars(env, dnsIp, NULL) : NULL;
     int rc = netcap_engine_set_custom_dns(g_ctx.engine, c_dns);
     if (dnsIp && c_dns) (*env)->ReleaseStringUTFChars(env, dnsIp, c_dns);
+    return rc;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_kotsafe_security_engine_KotEngineBridge_nativeSetCustomDnsV6(JNIEnv *env, jobject thiz, jstring dnsIpV6) {
+    (void)thiz;
+    if (!g_ctx.engine) return -1;
+    const char *c_dns = dnsIpV6 ? (*env)->GetStringUTFChars(env, dnsIpV6, NULL) : NULL;
+    int rc = netcap_engine_set_custom_dns_v6(g_ctx.engine, c_dns);
+    if (dnsIpV6 && c_dns) (*env)->ReleaseStringUTFChars(env, dnsIpV6, c_dns);
     return rc;
 }
 
@@ -711,4 +729,12 @@ Java_com_kotsafe_security_engine_KotEngineBridge_nativeReplaceFirewallRules(
     free_policy_strings(domains, nd);
     free_policy_strings(cidrs, ni);
     return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_kotsafe_security_engine_KotEngineBridge_nativeResetNetworkFlows(JNIEnv *env, jobject thiz) {
+    (void)env; (void)thiz;
+    if (g_ctx.engine) {
+        netcap_engine_reset_network_flows(g_ctx.engine);
+    }
 }

@@ -672,6 +672,7 @@ public class CustomHttpProvider implements BackendProvider {
             ws = null;
             connecting.set(false);
             backoffMs = 1000;
+            lastDialAttempt = 0L;
             stopPing();
             if (oldWs != null) {
                 try { oldWs.cancel(); } catch (Exception ignored) {}
@@ -705,9 +706,19 @@ public class CustomHttpProvider implements BackendProvider {
             }
             sStreams.clear();
 
-            CaptureService vpn = CaptureService.getInstance();
-            if (vpn != null && isKillSwitchEnabled(vpn)) {
-                vpn.showKillSwitchActiveNotification();
+            if (!isHost) {
+                CaptureService vpn = CaptureService.getInstance();
+                Context appCtx = vpn != null ? vpn : com.kotsafe.security.KotSafe.getInstance();
+                if (appCtx != null) {
+                    SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(appCtx);
+                    boolean clientOn = prefs.getBoolean(com.kotsafe.security.p2p.GatewayPreferenceKeys.CLIENT_ENABLED, false);
+                    if (clientOn) {
+                        com.kotsafe.security.p2p.CrossRegionInterlockSentinel.handleNodeFailure(appCtx, null);
+                    }
+                }
+                if (vpn != null && isKillSwitchEnabled(vpn)) {
+                    vpn.showKillSwitchActiveNotification();
+                }
             }
         }
 
@@ -774,6 +785,10 @@ public class CustomHttpProvider implements BackendProvider {
                             handleHostDropped();
                         } else {
                             CaptureService vpn = CaptureService.getInstance();
+                            Context appCtx = vpn != null ? vpn : com.kotsafe.security.KotSafe.getInstance();
+                            if (!isHost && appCtx != null) {
+                                com.kotsafe.security.p2p.CrossRegionInterlockSentinel.onHostRecovered(appCtx);
+                            }
                             if (vpn != null) vpn.restoreStatusNotification();
                         }
                         return;
@@ -824,6 +839,13 @@ public class CustomHttpProvider implements BackendProvider {
 
                     case "pipe_ack": {
                         com.kotsafe.security.p2p.GatewayTelemetry.getInstance().setHostOnline(true);
+                        if (!isHost) {
+                            CaptureService vpn = CaptureService.getInstance();
+                            Context appCtx = vpn != null ? vpn : com.kotsafe.security.KotSafe.getInstance();
+                            if (appCtx != null) {
+                                com.kotsafe.security.p2p.CrossRegionInterlockSentinel.onHostRecovered(appCtx);
+                            }
+                        }
                         Stream st = sStreams.get(msg.optString("streamId"));
                         if (st != null) st.ack(msg.optInt("n", 0));
                         return;

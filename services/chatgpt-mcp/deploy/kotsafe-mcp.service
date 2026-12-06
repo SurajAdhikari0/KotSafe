@@ -1,0 +1,38 @@
+[Unit]
+Description=KotSafe authenticated MCP connector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=kotsafe-mcp
+Group=kotsafe-mcp
+WorkingDirectory=/opt/kotsafe-mcp
+EnvironmentFile=/etc/kotsafe-mcp/environment
+ExecStartPre=/opt/kotsafe-mcp/.venv/bin/kotsafe-mcp-check --check-port
+ExecStart=/opt/kotsafe-mcp/.venv/bin/kotsafe-mcp
+Restart=on-failure
+RestartSec=5
+StateDirectory=kotsafe-mcp
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+CapabilityBoundingSet=
+TasksMax=32
+CPUQuota=40%
+MemoryHigh=128M
+MemoryMax=192M
+LimitNOFILE=512
+
+[Install]
+WantedBy=multi-user.target

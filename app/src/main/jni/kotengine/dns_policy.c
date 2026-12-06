@@ -6,10 +6,13 @@
 
 struct netcap_dns_policy {
     bool block_dot;
+    bool block_direct_ip;
 
-    bool has_custom_dns;
-    uint8_t custom_dns_ip[16];
-    uint8_t custom_dns_family;
+    bool has_custom_dns_v4;
+    uint8_t custom_dns_v4[4];
+    bool has_custom_dns_v6;
+    uint8_t custom_dns_v6[16];
+    uint8_t last_dns_family;
 
     int32_t *lan_blocked_uids;
     uint32_t lan_blocked_count;
@@ -18,12 +21,12 @@ struct netcap_dns_policy {
 netcap_dns_policy_t *netcap_dns_policy_create(void) {
     netcap_dns_policy_t *pol = calloc(1, sizeof(netcap_dns_policy_t));
     if (pol) {
-        pol->has_custom_dns = true;
-        pol->custom_dns_family = 4;
-        pol->custom_dns_ip[0] = 1;
-        pol->custom_dns_ip[1] = 1;
-        pol->custom_dns_ip[2] = 1;
-        pol->custom_dns_ip[3] = 1;
+        pol->has_custom_dns_v4 = true;
+        pol->last_dns_family = 4;
+        pol->custom_dns_v4[0] = 1;
+        pol->custom_dns_v4[1] = 1;
+        pol->custom_dns_v4[2] = 1;
+        pol->custom_dns_v4[3] = 1;
     }
     return pol;
 }
@@ -42,41 +45,81 @@ bool netcap_dns_policy_is_dot_blocked(const netcap_dns_policy_t *pol) {
     return pol ? pol->block_dot : false;
 }
 
+void netcap_dns_policy_set_block_direct_ip(netcap_dns_policy_t *pol, bool block) {
+    if (pol) pol->block_direct_ip = block;
+}
+
+bool netcap_dns_policy_is_direct_ip_blocked(const netcap_dns_policy_t *pol) {
+    return pol ? pol->block_direct_ip : false;
+}
+
 int netcap_dns_policy_set_custom_dns(netcap_dns_policy_t *pol, const char *dns_ip) {
     if (!pol) return -1;
     if (!dns_ip || dns_ip[0] == '\0') {
-        pol->has_custom_dns = true;
-        pol->custom_dns_family = 4;
-        memset(pol->custom_dns_ip, 0, sizeof(pol->custom_dns_ip));
-        pol->custom_dns_ip[0] = 1;
-        pol->custom_dns_ip[1] = 1;
-        pol->custom_dns_ip[2] = 1;
-        pol->custom_dns_ip[3] = 1;
+        pol->has_custom_dns_v4 = true;
+        pol->last_dns_family = 4;
+        pol->custom_dns_v4[0] = 1;
+        pol->custom_dns_v4[1] = 1;
+        pol->custom_dns_v4[2] = 1;
+        pol->custom_dns_v4[3] = 1;
+        pol->has_custom_dns_v6 = false;
+        memset(pol->custom_dns_v6, 0, sizeof(pol->custom_dns_v6));
         return 0;
     }
 
     struct in_addr a4;
     struct in6_addr a6;
     if (inet_pton(AF_INET, dns_ip, &a4) == 1) {
-        pol->has_custom_dns = true;
-        pol->custom_dns_family = 4;
-        memset(pol->custom_dns_ip, 0, 16);
-        memcpy(pol->custom_dns_ip, &a4.s_addr, 4);
+        pol->has_custom_dns_v4 = true;
+        pol->last_dns_family = 4;
+        memcpy(pol->custom_dns_v4, &a4.s_addr, 4);
         return 0;
     } else if (inet_pton(AF_INET6, dns_ip, &a6) == 1) {
-        pol->has_custom_dns = true;
-        pol->custom_dns_family = 6;
-        memcpy(pol->custom_dns_ip, &a6.s6_addr, 16);
+        pol->has_custom_dns_v6 = true;
+        pol->last_dns_family = 6;
+        memcpy(pol->custom_dns_v6, &a6.s6_addr, 16);
+        return 0;
+    }
+    return -1;
+}
+
+int netcap_dns_policy_set_custom_dns_v6(netcap_dns_policy_t *pol, const char *dns_ip_v6) {
+    if (!pol) return -1;
+    if (!dns_ip_v6 || dns_ip_v6[0] == '\0') {
+        pol->has_custom_dns_v6 = false;
+        memset(pol->custom_dns_v6, 0, sizeof(pol->custom_dns_v6));
+        return 0;
+    }
+    struct in6_addr a6;
+    if (inet_pton(AF_INET6, dns_ip_v6, &a6) == 1) {
+        pol->has_custom_dns_v6 = true;
+        memcpy(pol->custom_dns_v6, &a6.s6_addr, 16);
         return 0;
     }
     return -1;
 }
 
 bool netcap_dns_policy_get_custom_dns(const netcap_dns_policy_t *pol, uint8_t out_ip[16], uint8_t *out_family) {
-    if (!pol || !pol->has_custom_dns) return false;
-    if (out_ip) memcpy(out_ip, pol->custom_dns_ip, 16);
-    if (out_family) *out_family = pol->custom_dns_family;
-    return true;
+    if (!pol) return false;
+    if (pol->last_dns_family == 6 && pol->has_custom_dns_v6) {
+        if (out_ip) memcpy(out_ip, pol->custom_dns_v6, 16);
+        if (out_family) *out_family = 6;
+        return true;
+    }
+    if (pol->has_custom_dns_v4) {
+        if (out_ip) {
+            memset(out_ip, 0, 16);
+            memcpy(out_ip, pol->custom_dns_v4, 4);
+        }
+        if (out_family) *out_family = 4;
+        return true;
+    }
+    if (pol->has_custom_dns_v6) {
+        if (out_ip) memcpy(out_ip, pol->custom_dns_v6, 16);
+        if (out_family) *out_family = 6;
+        return true;
+    }
+    return false;
 }
 
 static int uid_compare(const void *a, const void *b) {
@@ -123,6 +166,39 @@ static bool is_lan_ip(const uint8_t *dst_ip, uint8_t family) {
     return false;
 }
 
+static bool is_multicast_or_unspecified(const uint8_t *dst_ip, uint8_t family) {
+    if (!dst_ip) return true;
+    if (family == 4) {
+        if ((dst_ip[0] & 0xF0) == 0xE0) return true;                /* 224.0.0.0/4 multicast */
+        if (dst_ip[0] == 0 || (dst_ip[0] == 255 && dst_ip[1] == 255 && dst_ip[2] == 255 && dst_ip[3] == 255)) return true;
+        return false;
+    } else if (family == 6) {
+        if (dst_ip[0] == 0xFF) return true;                         /* ff00::/8 multicast */
+        static const uint8_t unspec[16] = {0};
+        return memcmp(dst_ip, unspec, 16) == 0;
+    }
+    return true;
+}
+
+bool netcap_dns_policy_should_block_direct_ip(const netcap_dns_policy_t *pol, int32_t uid,
+                                              const uint8_t *dst_ip, uint8_t family,
+                                              uint16_t dst_port, const char *domain,
+                                              bool exempt_dest) {
+    if (!pol || !pol->block_direct_ip) return false;
+    if (uid < 10000) return false; /* Preserve OS/kernel/system UIDs */
+    if (exempt_dest) return false;
+    if (domain && domain[0] != '\0') return false;
+    if (dst_port == 53 || dst_port == 5353) return false;
+    if (!dst_ip || is_lan_ip(dst_ip, family) || is_multicast_or_unspecified(dst_ip, family)) return false;
+
+    if (family == 4 && pol->has_custom_dns_v4) {
+        if (memcmp(dst_ip, pol->custom_dns_v4, 4) == 0) return false;
+    } else if (family == 6 && pol->has_custom_dns_v6) {
+        if (memcmp(dst_ip, pol->custom_dns_v6, 16) == 0) return false;
+    }
+    return true;
+}
+
 bool netcap_dns_policy_is_lan_blocked(const netcap_dns_policy_t *pol, int32_t uid, const uint8_t *dst_ip, uint8_t family) {
     if (!pol || uid < 0 || pol->lan_blocked_count == 0) return false;
     if (!is_lan_ip(dst_ip, family)) return false;
@@ -142,11 +218,11 @@ static uint16_t compute_checksum(const void *data, size_t len) {
 }
 
 bool netcap_dns_policy_rewrite_dns_packet(const netcap_dns_policy_t *pol, uint8_t *pkt, uint32_t len, uint32_t ip_hdr_len, uint8_t family) {
-    if (!pol || !pol->has_custom_dns || !pkt || len < ip_hdr_len + 8) return false;
+    if (!pol || !pkt || len < ip_hdr_len + 8) return false;
 
-    if (family == 4 && pol->custom_dns_family == 4) {
+    if (family == 4 && pol->has_custom_dns_v4) {
         /* Rewrite IPv4 destination IP (bytes 16..19) */
-        memcpy(pkt + 16, pol->custom_dns_ip, 4);
+        memcpy(pkt + 16, pol->custom_dns_v4, 4);
 
         /* Recompute IPv4 Header Checksum */
         pkt[10] = 0;
@@ -158,9 +234,9 @@ bool netcap_dns_policy_rewrite_dns_packet(const netcap_dns_policy_t *pol, uint8_
         pkt[ip_hdr_len + 6] = 0;
         pkt[ip_hdr_len + 7] = 0;
         return true;
-    } else if (family == 6 && pol->custom_dns_family == 6) {
+    } else if (family == 6 && pol->has_custom_dns_v6) {
         /* Rewrite IPv6 destination IP (bytes 24..39) */
-        memcpy(pkt + 24, pol->custom_dns_ip, 16);
+        memcpy(pkt + 24, pol->custom_dns_v6, 16);
         return true;
     }
     return false;

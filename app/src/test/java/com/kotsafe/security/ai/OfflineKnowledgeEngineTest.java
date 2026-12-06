@@ -150,4 +150,36 @@ public class OfflineKnowledgeEngineTest {
         int tokens = LocalGemmaEngine.estimateTokens("Hello security analyst, this is an automated token count test.");
         assertTrue(tokens > 10);
     }
+
+    @Test
+    public void testPhase123AndHighRiskTravelModeAiResponses() {
+        String qHighRisk = "what happen when i enable high risk mode";
+        assertTrue(OfflineKnowledgeEngine.isInstantOfflineEligible(qHighRisk));
+        assertTrue(OfflineKnowledgeEngine.isInstantOfflineEligible("what is travel mode"));
+        String highRiskAns = OfflineKnowledgeEngine.answerQuestion(context, qHighRisk, null, null);
+        assertTrue(highRiskAns.contains("Travel / High-Risk Mode"));
+        assertTrue(highRiskAns.contains("Direct-IP"));
+        assertTrue(highRiskAns.contains("Exit Node IP"));
+
+        String qDirectIp = "what is block direct-ip connections";
+        assertTrue(OfflineKnowledgeEngine.isInstantOfflineEligible(qDirectIp));
+        String directIpAns = OfflineKnowledgeEngine.answerQuestion(context, qDirectIp, null, null);
+        assertTrue(directIpAns.contains("Direct-IP (No-DNS) Blocking"));
+        assertTrue(directIpAns.contains("127.0.0.1:8095"));
+
+        String qRoaming = "how does wifi to sim roaming switch and replace button work";
+        assertTrue(OfflineKnowledgeEngine.isInstantOfflineEligible(qRoaming));
+        String roamingAns = OfflineKnowledgeEngine.answerQuestion(context, qRoaming, null, null);
+        assertTrue(roamingAns.contains("Replace"));
+        assertTrue(roamingAns.contains("NET_CAPABILITY_NOT_VPN"));
+
+        String auditAns = OfflineKnowledgeEngine.answerQuestion(context, "audit my phone", null, null);
+        assertTrue(auditAns.contains("Travel / High-Risk Mode"));
+        assertTrue(auditAns.contains("Stalkerware"));
+
+        assertTrue(KnowledgeBase.getFeatureExplanation("high risk mode").contains("Travel / High-Risk Mode"));
+        assertTrue(KnowledgeBase.getFeatureExplanation("direct-ip").contains("Strict Direct-IP"));
+        assertTrue(KnowledgeBase.getFeatureExplanation("roaming replace").contains("Replace"));
+        assertTrue(KnowledgeBase.APP_ARCHITECTURE_KNOWLEDGE.contains("TRAVEL / HIGH-RISK MODE"));
+    }
 }

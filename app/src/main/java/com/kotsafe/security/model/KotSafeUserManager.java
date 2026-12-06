@@ -301,6 +301,7 @@ public class KotSafeUserManager {
      * Complete sign out clearing session and tokens
      */
     public static void signOut(Activity activity, Runnable onComplete) {
+        com.kotsafe.security.ai.ChatGptDeviceAgent.disconnect(activity.getApplicationContext(), ignored -> {});
         try {
             if (!FirebaseApp.getApps(activity).isEmpty()) {
                 FirebaseAuth.getInstance().signOut();

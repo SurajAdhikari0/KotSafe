@@ -103,12 +103,38 @@ public class KnowledgeBase {
             + "10. PCAP EXPORT & LIVE WIRESHARK CAPTURE (PORT 19090):\n"
             + "- Live PCAP Streaming Server: Broadcasts live capture on local Wi-Fi port 19090 for desktop Wireshark remote capture.\n"
             + "- PCAP/PCAPNG File Export: Saves raw packet capture files to device storage for offline security analysis.\n"
-            + "- JA3/JA4 TLS Fingerprinting: Analyzes SSL/TLS Client Hello signatures and Shannon entropy to detect encrypted malware beacons.";
+            + "- JA3/JA4 TLS Fingerprinting & Drift Detection: Analyzes SSL/TLS Client Hello signatures, per-app JA4 baselines (AppBaselineDb v2), dynamic cloud delta ja4_added feeds, and Shannon entropy to detect encrypted malware beacons.\n\n"
+            + "11. TRAVEL / HIGH-RISK MODE, DIRECT-IP BLOCKING & SPYWARE PHASES 1-3:\n"
+            + "- Travel / High-Risk Mode (Firewall -> Status -> Travel / High-Risk Mode): 1-tap toggle saving prior settings and enabling Strict Direct-IP (No-DNS) Blocking, Fail-Closed Exit Node Kill-Switch, Auto-Block New Apps, Private DNS bypass blocking, and running a Device Security Audit (OS Always-On VPN lockdown + stalkerware privilege chains). Restores prior settings when disabled and NEVER hides the actual Exit Node public IP from the client.\n"
+            + "- Strict Direct-IP (No-DNS) Blocking: Native C policy (dns_policy.c) dropping outbound raw public-IP connections from user apps (UID >= 10000) without prior DNS resolution (exempting LAN, DNS ports 53/5353, custom IPv4/IPv6 DNS servers, system UIDs, and SOCKS5 127.0.0.1:8095).\n"
+            + "- Screen-Off Covert Beacons & Safe Containment: Jitter-tolerant screen-off beacon tracking (4+ bursts), 2 MB / 15 MB screen-off exfiltration tiers, and non-disruptive C2 destination blocking (ResponseEngine.containAppOrDestination).\n"
+            + "- Deep Stalkerware & Privilege-Chain Audit: Correlates active Accessibility stalkerware threats, Notification Listeners, Device Admins, SYSTEM_ALERT_WINDOW overlays, battery-optimization exemptions, and Always-On VPN lockdown.\n\n"
+            + "12. SEAMLESS ROAMING SWITCHOVER & EXIT-NODE REPLACE FAILOVER:\n"
+            + "- Wi-Fi <-> SIM & Roaming Recovery: VpnNetworkMonitor monitors physical NET_CAPABILITY_INTERNET + NET_CAPABILITY_NOT_VPN links continuously (without unregistering on signal loss), uses dual-stack IPv4+IPv6 DNS handling, resets stale native UDP/TCP/ICMP sockets (sending TCP RST|ACK), and recycles P2P relay sockets without restarting KotSafe.\n"
+            + "- Exit-Node Outage Replace Notification: When an active exit node goes offline, Kill-Switch pauses traffic fail-closed (no real IP/location leak), checks saved exit nodes (preferring online same-country nodes first via relay status probe, then cross-region backups), and posts a notification with small 'Replace' and 'Wait' buttons while keeping actual Exit Node IP visible to the client.";
 
     public static String getFeatureExplanation(String topic) {
         if (topic == null) return APP_ARCHITECTURE_KNOWLEDGE;
         String t = topic.toLowerCase();
-        if (t.contains("socket") || t.contains("single-socket") || t.contains("single socket") || t.contains("aggregation") || t.contains("unaggregated")) {
+        if (t.contains("high risk") || t.contains("high-risk") || t.contains("travel mode") || t.contains("travel shield")) {
+            return "Travel / High-Risk Mode (Firewall -> Status):\n"
+                    + "• When ENABLED: Snapshots previous settings, activates Strict Direct-IP (No-DNS) Blocking, arms the fail-closed Exit Node Kill-Switch, enables Auto-Block New Apps and Private DNS bypass blocking, runs an Always-On VPN + Stalkerware privilege-chain audit, and keeps your actual Exit Node public IP visible to the client.\n"
+                    + "• When DISABLED: Restores your saved Direct-IP, Auto-Block New Apps, and Kill-Switch settings live without disconnecting your VPN.\n"
+                    + "• Note: Raw-IP apps/VoIP tools without DNS lookups may be blocked while High-Risk Mode is ON unless routed through your Exit Node.";
+        } else if (t.contains("direct ip") || t.contains("direct-ip") || t.contains("no dns") || t.contains("no-dns")) {
+            return "Strict Direct-IP (No-DNS) Blocking:\n"
+                    + "• Native C engine policy (dns_policy.c) that drops unsolicited outbound connections from user apps (UID >= 10000) to raw public IPv4/IPv6 addresses with no prior DNS resolution or SNI/HTTP domain.\n"
+                    + "• Safe exemptions: LAN/private subnets, DNS ports 53/5353, configured IPv4/IPv6 DNS servers, OS UIDs (< 10000), and P2P Exit Node SOCKS5 tunnel (127.0.0.1:8095).";
+        } else if (t.contains("roaming") || t.contains("sim") || t.contains("replace") || t.contains("exit node ip")) {
+            return "Seamless Roaming Recovery & Exit-Node Replace Failover:\n"
+                    + "• Wi-Fi <-> SIM & Roaming: VpnNetworkMonitor tracks non-VPN physical links continuously, syncs IPv4+IPv6 DNS, resets stale native sockets (TCP RST|ACK + UDP rebind), and reconnects the P2P relay automatically without restarting KotSafe.\n"
+                    + "• Exit-Node Outage Failover: Keeps Kill-Switch active fail-closed, prefers online same-country saved nodes first via relay probe (or cross-region backups), and offers a notification 'Replace' button while keeping the actual Exit Node IP visible to the client.";
+        } else if (t.contains("stalkerware") || t.contains("privilege") || t.contains("ja4") || t.contains("beacon") || t.contains("always on") || t.contains("always-on")) {
+            return "Mercenary Spyware Phases 1-3 (JA4 Drift, Covert Beacons & Stalkerware Audit):\n"
+                    + "• JA4 Detection: Matches static + dynamic cloud delta ja4_added C2 signatures and detects per-app TLS stack drift.\n"
+                    + "• Screen-Off Protection: Flags jitter-tolerant covert beacons (4+ pulses) and 2 MB / 15 MB screen-off exfiltration while safely blocking C2 destinations.\n"
+                    + "• Posture Audit: Checks Android 'Block connections without VPN' (always_on_vpn_lockdown) and correlates non-system apps with Accessibility threats, Notification Readers, Device Admin, overlays, and battery exemptions.";
+        } else if (t.contains("socket") || t.contains("single-socket") || t.contains("single socket") || t.contains("aggregation") || t.contains("unaggregated")) {
             return "Single-Socket Diagnostics & Smart Flow Aggregation:\n"
                     + "• What it is: A specialized network forensic toggle accessible in Connections ➔ 3-dots menu ➔ 'Single-Socket Diagnostics' (or Settings).\n"
                     + "• When DISABLED (Default / Smart Aggregation Mode):\n"

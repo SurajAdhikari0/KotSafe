@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily KotSafe MCP retention cleanup
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=15m
+Persistent=true
+Unit=kotsafe-mcp-prune.service
+
+[Install]
+WantedBy=timers.target

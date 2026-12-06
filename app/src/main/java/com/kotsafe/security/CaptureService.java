@@ -501,20 +501,24 @@ public class CaptureService extends VpnService implements Runnable {
                 }
             }
             mUnderlyingNetwork = net;
+            mMonitoredNetwork = (net != null) ? net.getNetworkHandle() : 0L;
 
-            if(net != null) {
-                handleLinkProperties(cm.getLinkProperties(net));
-
-                if(Prefs.useSystemDns(mPrefs) || mSettings.root_capture) {
-                    dns_server = Utils.getDnsServer(cm, net);
-                    if (dns_server == null)
-                        dns_server = fallbackDnsV4;
-                    else {
-                        mMonitoredNetwork = net.getNetworkHandle();
-                        registerNetworkCallbacks();
-                    }
-                } else
+            if (Prefs.useSystemDns(mPrefs) || mSettings.root_capture) {
+                dns_server = (cm != null && net != null) ? Utils.getDnsServer(cm, net) : null;
+                if (dns_server == null)
                     dns_server = fallbackDnsV4;
+            } else {
+                dns_server = fallbackDnsV4;
+            }
+
+            boolean pinnedInterface = mSettings.capture_interface != null
+                    && !"@inet".equals(mSettings.capture_interface)
+                    && !"any".equals(mSettings.capture_interface);
+            if (!pinnedInterface && !mSettings.root_capture) {
+                registerNetworkCallbacks();
+            }
+            if (cm != null && net != null) {
+                handleLinkProperties(cm.getLinkProperties(net));
             }
         }
 
@@ -1106,7 +1110,8 @@ public class CaptureService extends VpnService implements Runnable {
                     mPrefs,
                     mSettings,
                     networks -> {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+                        mUnderlyingNetwork = (networks != null && networks.length > 0) ? networks[0] : null;
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1 && mParcelFileDescriptor != null) {
                             setUnderlyingNetworks(networks);
                         }
                         return kotlin.Unit.INSTANCE;
@@ -1120,11 +1125,51 @@ public class CaptureService extends VpnService implements Runnable {
                         mBlockPrivateDns = blocked;
                         setPrivateDnsBlocked(mBlockPrivateDns);
                         return kotlin.Unit.INSTANCE;
+                    },
+                    () -> {
+                        onPhysicalNetworkRouteReset();
+                        return kotlin.Unit.INSTANCE;
+                    },
+                    newDnsV6 -> {
+                        setDnsServerV6(newDnsV6);
+                        return kotlin.Unit.INSTANCE;
                     }
             );
         }
         mNetworkMonitor.setMonitoredNetworkHandle(mMonitoredNetwork);
         mNetworkMonitor.register(dns_server);
+    }
+
+    public void resetNetworkFlows() {
+        try {
+            com.kotsafe.security.engine.KotEngineBridge.getInstance().resetNetworkFlows();
+        } catch (Throwable t) {
+            Log.w(TAG, "resetNetworkFlows failed: " + t.getMessage());
+        }
+    }
+
+    private void onPhysicalNetworkRouteReset() {
+        resetNetworkFlows();
+        if (mSettings != null && mSettings.socks5_enabled) {
+            // Preserve fail-closed Exit Node SOCKS5 routing and immediately recycle the relay socket
+            // so carrier/Wi-Fi handoff or roaming recovery resumes without restarting KotSafe.
+            new Thread(() -> {
+                try {
+                    com.kotsafe.security.model.backend.CustomHttpProvider.resetAllConnections();
+                    String token = mPrefs != null ? mPrefs.getString(Prefs.PREF_P2P_BACKEND_PAIRING, "") : "";
+                    com.kotsafe.security.model.BackendProvider provider =
+                            com.kotsafe.security.model.backend.BackendProviderFactory.getConfigured(CaptureService.this);
+                    int targetPort = mSocks5Port > 0 ? mSocks5Port : 8095;
+                    if (provider != null && token != null && !token.isEmpty()) {
+                        provider.startRelayLoopback(token, targetPort);
+                        provider.reconnectTunnel(token);
+                    }
+                    com.kotsafe.security.p2p.GatewayTelemetry.getInstance().fetchDeviceIpAsync(true);
+                } catch (Throwable t) {
+                    Log.w(TAG, "onPhysicalNetworkRouteReset P2P reconnect error: " + t.getMessage());
+                }
+            }, "KotSafe-NetworkRouteReset").start();
+        }
     }
 
     private void unregisterNetworkCallbacks() {
@@ -1689,6 +1734,7 @@ public class CaptureService extends VpnService implements Runnable {
                     com.kotsafe.security.engine.KotEngineBridge bridge = com.kotsafe.security.engine.KotEngineBridge.getInstance();
                     bridge.setProtectDelegate(this::protect);
                     bridge.setPrivateDnsBlocked(mSettings.auto_block_private_dns);
+                    bridge.setDirectIpBlocked(Prefs.blockDirectIp(mPrefs));
                     boolean isGatewayClient = mPrefs.getBoolean(com.kotsafe.security.p2p.GatewayPreferenceKeys.CLIENT_ENABLED,
                             mPrefs.getBoolean(Prefs.PREF_P2P_EXIT_NODE_CLIENT_ENABLED, false));
                     String customDns = mPrefs.getString(Prefs.PREF_DNS_SERVER_V4, "").trim();
@@ -2624,9 +2670,21 @@ public class CaptureService extends VpnService implements Runnable {
         } catch (Throwable ignored) {}
     }
 
+    public static void setDirectIpBlocked(boolean to_block) {
+        try {
+            com.kotsafe.security.engine.KotEngineBridge.getInstance().setDirectIpBlocked(to_block);
+        } catch (Throwable ignored) {}
+    }
+
     private static void setDnsServer(String server) {
         try {
             com.kotsafe.security.engine.KotEngineBridge.getInstance().setCustomDns(server);
+        } catch (Throwable ignored) {}
+    }
+
+    private static void setDnsServerV6(String serverV6) {
+        try {
+            com.kotsafe.security.engine.KotEngineBridge.getInstance().setCustomDnsV6(serverV6);
         } catch (Throwable ignored) {}
     }
 

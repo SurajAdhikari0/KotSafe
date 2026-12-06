@@ -1266,3 +1266,30 @@ void netcap_forward_sweep_idle(netcap_forward_engine_t *f, uint32_t idle_secs) {
         }
     }
 }
+
+void netcap_forward_reset_flows(netcap_forward_engine_t *f) {
+    if (!f) return;
+    /* Close all UDP sockets so stale NAT/carrier bindings recreate immediately */
+    for (uint32_t i = 0; i < f->udp_capacity; i++) {
+        if (f->udp_flows[i].occupied) {
+            close_udp_flow_slot(f, i);
+        }
+    }
+    /* Send TCP RST|ACK to the local TUN client before closing TCP sockets so apps retry cleanly */
+    for (uint32_t i = 0; i < f->tcp_capacity; i++) {
+        if (f->tcp_flows[i].occupied) {
+            tcp_flow_t *flow = &f->tcp_flows[i];
+            if (f->tun_fd >= 0 && flow->state != TCP_FLOW_CLOSED) {
+                write_tcp(f, &flow->key, TCP_FLAG_RST | TCP_FLAG_ACK,
+                          flow->server_seq, flow->client_seq, NULL, 0);
+            }
+            close_tcp_flow_slot(f, i);
+        }
+    }
+    /* Close all ICMP echo sockets */
+    for (uint32_t i = 0; i < MAX_ICMP_FLOWS; i++) {
+        if (f->icmp_flows[i].occupied) {
+            close_icmp_flow(&f->icmp_flows[i]);
+        }
+    }
+}

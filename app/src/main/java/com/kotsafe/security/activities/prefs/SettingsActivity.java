@@ -339,6 +339,9 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
         } else if(prefKey.equals("ai_protection_settings")) {
             targetFragment = new com.kotsafe.security.fragments.prefs.AiProtectionSettings();
             setTitle(R.string.ai_protection_title);
+        } else if(prefKey.equals("chatgpt_settings")) {
+            targetFragment = new com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment();
+            setTitle(R.string.chatgpt_settings_title);
         } else if(prefKey.equals("p2p_exit_node_settings")) {
             targetFragment = new com.kotsafe.security.fragments.prefs.P2PExitNodeSettings();
             setTitle(R.string.p2p_exit_node_title);

@@ -546,6 +546,23 @@ public class Utils {
         return null;
     }
 
+    public static String getDnsServerV6(ConnectivityManager cm, Network net) {
+        if (cm == null || net == null) return null;
+        LinkProperties props = cm.getLinkProperties(net);
+        if (props != null) {
+            for (InetAddress addr : props.getDnsServers()) {
+                if(addr instanceof java.net.Inet6Address) {
+                    String host = addr.getHostAddress();
+                    if (host != null) {
+                        int scopeIdx = host.indexOf('%');
+                        return (scopeIdx > 0) ? host.substring(0, scopeIdx) : host;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     // https://gist.github.com/mathieugerard/0de2b6f5852b6b0b37ed106cab41eba1
     // API level 31 requires building a NetworkRequest, which in turn requires an asynchronous callback.
     // Using the deprecated API instead to keep things simple.
