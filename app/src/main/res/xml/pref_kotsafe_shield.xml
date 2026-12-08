@@ -45,4 +45,10 @@
             app:selectable="false" />
     </PreferenceCategory>
 
+    <SwitchPreferenceCompat
+        app:key="pref_find_my_device"
+        app:title="Find My Device"
+        app:summary="Allow locating, ringing, and locking this device from your KotSafe dashboard or ChatGPT MCP"
+        app:defaultValue="false"
+        app:iconSpaceReserved="false" />
 </PreferenceScreen>
