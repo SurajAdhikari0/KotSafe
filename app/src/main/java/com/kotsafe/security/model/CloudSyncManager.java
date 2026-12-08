@@ -76,7 +76,8 @@ public class CloudSyncManager {
     private final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
     private Geolocation mGeolocation;
     private volatile String mLastSelfPublicIp;
-    private static final Pattern IPV4_PATTERN = Pattern.compile("^((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$");
+    private static final Pattern IPV4_PATTERN = Pattern
+            .compile("^((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$");
 
     private CloudSyncManager(Context context) {
         mContext = context.getApplicationContext();
@@ -114,33 +115,51 @@ public class CloudSyncManager {
     }
 
     private void syncAccountDevice(FirebaseUser user) {
-        java.net.HttpURLConnection connection=null;
+        java.net.HttpURLConnection connection = null;
         try {
-            String token=com.google.android.gms.tasks.Tasks.await(user.getIdToken(false),15,java.util.concurrent.TimeUnit.SECONDS).getToken();
-            connection=(java.net.HttpURLConnection)new java.net.URL("https://kotsafe.com/api/v1/me/devices").openConnection();
-            connection.setRequestMethod("POST");connection.setConnectTimeout(10000);connection.setReadTimeout(10000);connection.setDoOutput(true);
-            connection.setRequestProperty("Content-Type","application/json");connection.setRequestProperty("Authorization","Bearer "+token);
-            connection.setRequestProperty("X-KotSafe-Device-Id",getDeviceId());
-            org.json.JSONObject body=new org.json.JSONObject();body.put("device_uid",getDeviceId());body.put("name",Build.MANUFACTURER+" "+Build.MODEL);
-            body.put("platform","android");body.put("os_version",Build.VERSION.RELEASE);body.put("app_version",BuildConfig.VERSION_NAME);
-            body.put("protection_state",CaptureService.isServiceActive()?"monitoring":"unknown");
-            try(java.io.OutputStream output=connection.getOutputStream()){output.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));}
-            int code=connection.getResponseCode();
-            if(code<200 || code>=300)Log.w(TAG,"Account inventory unavailable (HTTP "+code+")");
-        }catch(Exception error){Log.w(TAG,"Account inventory sync failed: "+error.getMessage());}
-        finally{if(connection!=null)connection.disconnect();}
+            String token = com.google.android.gms.tasks.Tasks
+                    .await(user.getIdToken(false), 15, java.util.concurrent.TimeUnit.SECONDS).getToken();
+            connection = (java.net.HttpURLConnection) new java.net.URL("https://kotsafe.com/api/v1/me/devices")
+                    .openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(10000);
+            connection.setReadTimeout(10000);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json");
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            connection.setRequestProperty("X-KotSafe-Device-Id", getDeviceId());
+            org.json.JSONObject body = new org.json.JSONObject();
+            body.put("device_uid", getDeviceId());
+            body.put("name", Build.MANUFACTURER + " " + Build.MODEL);
+            body.put("platform", "android");
+            body.put("os_version", Build.VERSION.RELEASE);
+            body.put("app_version", BuildConfig.VERSION_NAME);
+            body.put("protection_state", CaptureService.isServiceActive() ? "monitoring" : "unknown");
+            try (java.io.OutputStream output = connection.getOutputStream()) {
+                output.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300)
+                Log.w(TAG, "Account inventory unavailable (HTTP " + code + ")");
+        } catch (Exception error) {
+            Log.w(TAG, "Account inventory sync failed: " + error.getMessage());
+        } finally {
+            if (connection != null)
+                connection.disconnect();
+        }
     }
-
 
     /**
      * Synchronize user profile & register current hardware device on auth success
      */
     public void syncUserOnAuth(FirebaseUser user) {
-        if (user == null) return;
+        if (user == null)
+            return;
         mExecutor.execute(() -> {
             syncAccountDevice(user);
             FirebaseFirestore db = getDb();
-            if (db == null) return;
+            if (db == null)
+                return;
 
             String uid = user.getUid();
             String deviceId = getDeviceId();
@@ -167,7 +186,8 @@ public class CloudSyncManager {
             deviceData.put("deviceId", deviceId);
             deviceData.put("platform", "android");
             deviceData.put("deviceType", "android");
-            deviceData.put("commandCapabilities", java.util.Arrays.asList("REMOTE_SCAN", "REMOTE_DISARM", "REMOTE_KILL_SWITCH", "FIND_LOCATE", "FIND_RING", "FIND_LOCK"));
+            deviceData.put("commandCapabilities", java.util.Arrays.asList("REMOTE_SCAN", "REMOTE_DISARM",
+                    "REMOTE_KILL_SWITCH", "FIND_LOCATE", "FIND_RING", "FIND_LOCK"));
             deviceData.put("findMyDevice", FindMyDeviceHelper.buildStatusPayload(mContext));
             deviceData.put("supportsWebsitePolicy", true);
             deviceData.put("ownerUid", uid);
@@ -177,7 +197,7 @@ public class CloudSyncManager {
             deviceData.put("isOnline", true);
             deviceData.put("statusType", "ONLINE");
             deviceData.put("isProtected", CaptureService.isServiceActive());
-            deviceData.put("protectionState", CaptureService.isServiceActive()?"monitoring":"unknown");
+            deviceData.put("protectionState", CaptureService.isServiceActive() ? "monitoring" : "unknown");
             deviceData.put("meshStatus", "Not verified");
             deviceData.put("threatScore", null);
             deviceData.put("lastHeartbeat", FieldValue.serverTimestamp());
@@ -202,11 +222,13 @@ public class CloudSyncManager {
     /**
      * Update user telemetry: scan time, antivirus posture, firewall state
      */
-    public void updateSecurityPosture(boolean antivirusArmed, boolean firewallActive, long lastScanTime, String status, int threatsFound) {
+    public void updateSecurityPosture(boolean antivirusArmed, boolean firewallActive, long lastScanTime, String status,
+            int threatsFound) {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
             FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-            if (db == null || user == null) return;
+            if (db == null || user == null)
+                return;
 
             String uid = user.getUid();
             Map<String, Object> posture = new HashMap<>();
@@ -228,8 +250,10 @@ public class CloudSyncManager {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
             FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-            if(user != null)syncAccountDevice(user);
-            if (db == null || user == null) return;
+            if (user != null)
+                syncAccountDevice(user);
+            if (db == null || user == null)
+                return;
 
             String uid = user.getUid();
             String deviceId = getDeviceId();
@@ -242,14 +266,16 @@ public class CloudSyncManager {
                 heartbeat.put("countryCode", devCountry);
                 heartbeat.put("countryName", Geolocation.getCountryName(devCountry));
             }
-            heartbeat.put("commandCapabilities", java.util.Arrays.asList("REMOTE_SCAN", "REMOTE_DISARM", "REMOTE_KILL_SWITCH", "FIND_LOCATE", "FIND_RING", "FIND_LOCK"));
+            heartbeat.put("commandCapabilities", java.util.Arrays.asList("REMOTE_SCAN", "REMOTE_DISARM",
+                    "REMOTE_KILL_SWITCH", "FIND_LOCATE", "FIND_RING", "FIND_LOCK"));
             heartbeat.put("findMyDevice", FindMyDeviceHelper.buildStatusPayload(mContext));
             heartbeat.put("supportsWebsitePolicy", true);
             heartbeat.put("platform", "android");
             Map<String, Object> devicePosture = new HashMap<>();
             devicePosture.put("firewallActive", CaptureService.isServiceActive());
             devicePosture.put("reportedAt", FieldValue.serverTimestamp());
-            android.content.SharedPreferences scan = mContext.getSharedPreferences("dashboard_scan_telemetry", Context.MODE_PRIVATE);
+            android.content.SharedPreferences scan = mContext.getSharedPreferences("dashboard_scan_telemetry",
+                    Context.MODE_PRIVATE);
             if (scan.contains("completedAt")) {
                 devicePosture.put("lastScanTime", scan.getLong("completedAt", 0));
                 devicePosture.put("lastScanFindings", scan.contains("findings") ? scan.getInt("findings", 0) : null);
@@ -265,7 +291,6 @@ public class CloudSyncManager {
                 heartbeat.put("intelligence", intelligence);
             }
 
-
             db.collection(COL_USERS).document(uid)
                     .collection(COL_DEVICES).document(deviceId)
                     .set(heartbeat, SetOptions.merge());
@@ -273,33 +298,41 @@ public class CloudSyncManager {
     }
 
     public void recordDashboardScanResult(boolean success, int findings) {
-        android.content.SharedPreferences.Editor edit = mContext.getSharedPreferences("dashboard_scan_telemetry", Context.MODE_PRIVATE).edit();
+        android.content.SharedPreferences.Editor edit = mContext
+                .getSharedPreferences("dashboard_scan_telemetry", Context.MODE_PRIVATE).edit();
         edit.putLong("completedAt", System.currentTimeMillis()).putString("status", success ? "COMPLETED" : "FAILED");
-        if (success) edit.putInt("findings", Math.max(0, findings)); else edit.remove("findings");
-        edit.apply(); sendHeartbeat();
+        if (success)
+            edit.putInt("findings", Math.max(0, findings));
+        else
+            edit.remove("findings");
+        edit.apply();
+        sendHeartbeat();
     }
 
     public interface SameAccountExitNodeDiscoveryListener {
         void onDiscovered(String deviceId, String model, String pairingBundle, String exitIp);
+
         void onDiscoveryCleared();
     }
 
     /**
-     * Publish or update P2P Exit Node state in mesh registry and user account devices
+     * Publish or update P2P Exit Node state in mesh registry and user account
+     * devices
      */
     public void publishP2PNodeState(String nodeId, String nodeName, String nodeType,
-                                   String status, String publicIp, int port,
-                                   long bandwidthBytes, int activePeers) {
+            String status, String publicIp, int port,
+            long bandwidthBytes, int activePeers) {
         publishP2PNodeState(nodeId, nodeName, nodeType, status, publicIp, port, bandwidthBytes, activePeers, null);
     }
 
     public void publishP2PNodeState(String nodeId, String nodeName, String nodeType,
-                                   String status, String publicIp, int port,
-                                   long bandwidthBytes, int activePeers, String pairingBundle) {
+            String status, String publicIp, int port,
+            long bandwidthBytes, int activePeers, String pairingBundle) {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
             FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-            if (db == null) return;
+            if (db == null)
+                return;
 
             String ownerUid = user != null ? user.getUid() : "anonymous_sentinel";
 
@@ -330,7 +363,8 @@ public class CloudSyncManager {
                     .addOnSuccessListener(unused -> Log.i(TAG, "P2P Node state updated: " + nodeId))
                     .addOnFailureListener(e -> Log.e(TAG, "P2P Node update failed: " + e.getMessage()));
 
-            // Synchronize with user's personal hardware device inventory for same-account auto-discovery
+            // Synchronize with user's personal hardware device inventory for same-account
+            // auto-discovery
             if (user != null) {
                 String myDeviceId = getDeviceId();
                 Map<String, Object> devExit = new HashMap<>();
@@ -361,7 +395,8 @@ public class CloudSyncManager {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
             FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-            if (db == null || user == null) return;
+            if (db == null || user == null)
+                return;
 
             String myDeviceId = getDeviceId();
             Map<String, Object> devExit = new HashMap<>();
@@ -377,15 +412,19 @@ public class CloudSyncManager {
     }
 
     /**
-     * Listens in real-time for other devices logged into the EXACT SAME KotSafe account
+     * Listens in real-time for other devices logged into the EXACT SAME KotSafe
+     * account
      * that are currently hosting an Exit Node.
      *
      * Security Guarantee:
-     * Strictly queries under users/{myUid}/devices. Devices owned by other accounts cannot
+     * Strictly queries under users/{myUid}/devices. Devices owned by other accounts
+     * cannot
      * be queried here, guaranteeing 100% account isolation.
      */
-    public synchronized ListenerRegistration listenForSameAccountExitNodes(SameAccountExitNodeDiscoveryListener listener) {
-        if (listener == null) return null;
+    public synchronized ListenerRegistration listenForSameAccountExitNodes(
+            SameAccountExitNodeDiscoveryListener listener) {
+        if (listener == null)
+            return null;
         FirebaseFirestore db = getDb();
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         if (db == null || user == null) {
@@ -408,7 +447,8 @@ public class CloudSyncManager {
                     boolean foundOther = false;
                     for (DocumentSnapshot doc : snapshots.getDocuments()) {
                         String devId = doc.getString("deviceId");
-                        if (devId == null || devId.isEmpty()) devId = doc.getId();
+                        if (devId == null || devId.isEmpty())
+                            devId = doc.getId();
                         if (myDeviceId.equals(devId)) {
                             // Skip our own hardware
                             continue;
@@ -428,8 +468,8 @@ public class CloudSyncManager {
                             final String fBundle = bundle;
                             final String fDevId = devId;
                             final String fExitIp = exitIp != null ? exitIp : "";
-                            new Handler(Looper.getMainLooper()).post(() ->
-                                    listener.onDiscovered(fDevId, fModel, fBundle, fExitIp));
+                            new Handler(Looper.getMainLooper())
+                                    .post(() -> listener.onDiscovered(fDevId, fModel, fBundle, fExitIp));
                             foundOther = true;
                             break;
                         }
@@ -444,16 +484,18 @@ public class CloudSyncManager {
     /**
      * Audit log for active P2P connection session
      */
-    public void recordP2PSession(String sessionId, String hostUid, String nodeId, long bytesTransferred, String status) {
+    public void recordP2PSession(String sessionId, String hostUid, String nodeId, long bytesTransferred,
+            String status) {
         recordP2PSession(sessionId, hostUid, nodeId, bytesTransferred, status, null, null);
     }
 
     public void recordP2PSession(String sessionId, String hostUid, String nodeId, long bytesTransferred,
-                                 String status, String hostCountryCode, String hostPublicIp) {
+            String status, String hostCountryCode, String hostPublicIp) {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
             FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-            if (db == null || user == null || sessionId == null || sessionId.isEmpty()) return;
+            if (db == null || user == null || sessionId == null || sessionId.isEmpty())
+                return;
 
             Map<String, Object> session = new HashMap<>();
             session.put("sessionId", sessionId);
@@ -488,24 +530,30 @@ public class CloudSyncManager {
     /**
      * Log threat detection incident to SOC cloud telemetry
      */
-    public void logSecurityThreat(String threatType, String targetIndicator, String actionTaken, Map<String, Object> details) {
+    public void logSecurityThreat(String threatType, String targetIndicator, String actionTaken,
+            Map<String, Object> details) {
         logSecurityThreat(threatType, targetIndicator, actionTaken, "HIGH", details);
     }
 
     /**
      * Log threat detection incident to SOC cloud telemetry with explicit severity.
      */
-    public void logSecurityThreat(String threatType, String targetIndicator, String actionTaken, String severity, Map<String, Object> details) {
+    public void logSecurityThreat(String threatType, String targetIndicator, String actionTaken, String severity,
+            Map<String, Object> details) {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
             FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-            if (db == null || user == null) return;
+            if (db == null || user == null)
+                return;
 
             String uid = user.getUid();
-            String eventId = "evt_" + System.currentTimeMillis() + "_" + (int)(Math.random() * 10000);
-            String safeThreat = (threatType != null && !threatType.trim().isEmpty()) ? threatType.trim() : "Security Event";
+            String eventId = "evt_" + System.currentTimeMillis() + "_" + (int) (Math.random() * 10000);
+            String safeThreat = (threatType != null && !threatType.trim().isEmpty()) ? threatType.trim()
+                    : "Security Event";
             String safeIndicator = targetIndicator != null ? targetIndicator.trim() : "";
-            String safeSeverity = (severity != null && !severity.trim().isEmpty()) ? severity.trim().toUpperCase(Locale.US) : "HIGH";
+            String safeSeverity = (severity != null && !severity.trim().isEmpty())
+                    ? severity.trim().toUpperCase(Locale.US)
+                    : "HIGH";
 
             Map<String, Object> event = new HashMap<>();
             event.put("eventId", eventId);
@@ -548,9 +596,11 @@ public class CloudSyncManager {
     }
 
     static String normalizeIpLiteral(String raw) {
-        if (raw == null) return null;
+        if (raw == null)
+            return null;
         String s = raw.trim();
-        if (s.isEmpty()) return null;
+        if (s.isEmpty())
+            return null;
         if (s.startsWith("[")) {
             int close = s.indexOf(']');
             if (close > 1) {
@@ -576,7 +626,8 @@ public class CloudSyncManager {
     }
 
     static String normalizeCountryCode(String raw) {
-        if (raw == null) return null;
+        if (raw == null)
+            return null;
         String upper = raw.trim().toUpperCase(Locale.US);
         if (upper.matches("^[A-Z]{2}$") && !"XX".equals(upper) && !"ZZ".equals(upper)) {
             return upper;
@@ -593,23 +644,28 @@ public class CloudSyncManager {
         String selfIp = mLastSelfPublicIp;
         if (selfIp != null && !selfIp.isEmpty()) {
             String fromIp = resolveCountryCodeOffline(selfIp, null);
-            if (fromIp != null) return fromIp;
+            if (fromIp != null)
+                return fromIp;
         }
         try {
             TelephonyManager tm = (TelephonyManager) mContext.getSystemService(Context.TELEPHONY_SERVICE);
             if (tm != null) {
                 String netCc = normalizeCountryCode(tm.getNetworkCountryIso());
-                if (netCc != null) return netCc;
+                if (netCc != null)
+                    return netCc;
                 String simCc = normalizeCountryCode(tm.getSimCountryIso());
-                if (simCc != null) return simCc;
+                if (simCc != null)
+                    return simCc;
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
         return null;
     }
 
     static String extractExplicitCountryCode(Map<String, Object> details) {
-        if (details == null || details.isEmpty()) return null;
-        String[] keys = {"countryCode", "country_code", "geoCountryCode"};
+        if (details == null || details.isEmpty())
+            return null;
+        String[] keys = { "countryCode", "country_code", "geoCountryCode" };
         for (String key : keys) {
             Object v = details.get(key);
             if (v instanceof String) {
@@ -624,25 +680,31 @@ public class CloudSyncManager {
 
     private synchronized String resolveCountryCodeOffline(String primaryCandidate, Map<String, Object> details) {
         String explicit = extractExplicitCountryCode(details);
-        if (explicit != null) return explicit;
-        if (!Geolocation.isCountryDbAvailable(mContext)) return null;
+        if (explicit != null)
+            return explicit;
+        if (!Geolocation.isCountryDbAvailable(mContext))
+            return null;
 
         List<String> candidates = new ArrayList<>();
-        if (primaryCandidate != null) candidates.add(primaryCandidate);
+        if (primaryCandidate != null)
+            candidates.add(primaryCandidate);
         if (details != null) {
-            for (String k : new String[]{"remoteIp", "ip", "targetIp", "dstIp"}) {
+            for (String k : new String[] { "remoteIp", "ip", "targetIp", "dstIp" }) {
                 Object val = details.get(k);
-                if (val instanceof String) candidates.add((String) val);
+                if (val instanceof String)
+                    candidates.add((String) val);
             }
         }
         for (String candidate : candidates) {
             String ipLiteral = normalizeIpLiteral(candidate);
-            if (ipLiteral == null) continue;
+            if (ipLiteral == null)
+                continue;
             try {
                 if (mGeolocation == null || !mGeolocation.isCountryAvailable()) {
                     mGeolocation = new Geolocation(mContext);
                 }
-                if (!mGeolocation.isCountryAvailable()) return null;
+                if (!mGeolocation.isCountryAvailable())
+                    return null;
                 String code = mGeolocation.getCountryCode(InetAddress.getByName(ipLiteral));
                 if (code != null) {
                     String upper = code.trim().toUpperCase(Locale.US);
@@ -682,8 +744,8 @@ public class CloudSyncManager {
         }
 
         public DeviceInfo(String deviceId, String ownerUid, String model, String osVersion,
-                          String appVersion, boolean isOnline, long lastHeartbeat, boolean isCurrentDevice,
-                          boolean isProtected, String statusType, String meshStatus, int threatScore) {
+                String appVersion, boolean isOnline, long lastHeartbeat, boolean isCurrentDevice,
+                boolean isProtected, String statusType, String meshStatus, int threatScore) {
             this.deviceId = deviceId;
             this.ownerUid = ownerUid;
             this.model = model;
@@ -700,14 +762,15 @@ public class CloudSyncManager {
 
         // Backward compatibility constructor
         public DeviceInfo(String deviceId, String ownerUid, String model, String osVersion,
-                          String appVersion, boolean isOnline, long lastHeartbeat, boolean isCurrentDevice) {
+                String appVersion, boolean isOnline, long lastHeartbeat, boolean isCurrentDevice) {
             this(deviceId, ownerUid, model, osVersion, appVersion, isOnline, lastHeartbeat, isCurrentDevice,
-                 true, isOnline ? "ONLINE" : "OFFLINE", "Zero-Trust Armed", 100);
+                    true, isOnline ? "ONLINE" : "OFFLINE", "Zero-Trust Armed", 100);
         }
     }
 
     public interface DeviceListCallback {
         void onDevicesLoaded(List<DeviceInfo> devices);
+
         void onError(String error);
     }
 
@@ -727,15 +790,15 @@ public class CloudSyncManager {
                 true,
                 "ONLINE",
                 "Direct Node (Protected)",
-                100
-        );
+                100);
     }
 
     /**
      * Query all hardware devices connected with this user account from Firestore
      */
     public void loadUserDevices(String uid, DeviceListCallback callback) {
-        if (callback == null) return;
+        if (callback == null)
+            return;
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
             if (db == null || uid == null || uid.isEmpty()) {
@@ -756,7 +819,8 @@ public class CloudSyncManager {
                         if (queryDocumentSnapshots != null && !queryDocumentSnapshots.isEmpty()) {
                             for (DocumentSnapshot doc : queryDocumentSnapshots.getDocuments()) {
                                 String dId = doc.getString("deviceId");
-                                if (dId == null || dId.isEmpty()) dId = doc.getId();
+                                if (dId == null || dId.isEmpty())
+                                    dId = doc.getId();
                                 String model = doc.getString("model");
                                 String os = doc.getString("osVersion");
                                 String appVer = doc.getString("appVersion");
@@ -769,7 +833,8 @@ public class CloudSyncManager {
                                 long heartbeat = ts != null ? ts.toDate().getTime() : System.currentTimeMillis();
 
                                 boolean isCur = currentDevId.equals(dId);
-                                if (isCur) foundCurrent = true;
+                                if (isCur)
+                                    foundCurrent = true;
 
                                 DeviceInfo info = new DeviceInfo(
                                         dId,
@@ -781,10 +846,10 @@ public class CloudSyncManager {
                                         heartbeat,
                                         isCur,
                                         isProt != null ? isProt : true,
-                                        statusType != null ? statusType : ((online != null && online) ? "ONLINE" : "OFFLINE"),
+                                        statusType != null ? statusType
+                                                : ((online != null && online) ? "ONLINE" : "OFFLINE"),
                                         meshStatus != null ? meshStatus : "Zero-Trust Armed",
-                                        score != null ? score.intValue() : 100
-                                );
+                                        score != null ? score.intValue() : 100);
 
                                 if (isCur) {
                                     list.add(0, info);
@@ -812,9 +877,11 @@ public class CloudSyncManager {
     }
 
     /**
-     * Revoke session for a specific device. Removes from Firestore users/{uid}/devices/{deviceId}.
+     * Revoke session for a specific device. Removes from Firestore
+     * users/{uid}/devices/{deviceId}.
      */
-    public void revokeDeviceSession(String uid, String deviceId, Runnable onSuccess, java.util.function.Consumer<String> onFailure) {
+    public void revokeDeviceSession(String uid, String deviceId, Runnable onSuccess,
+            java.util.function.Consumer<String> onFailure) {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
             if (db == null || uid == null || deviceId == null) {
@@ -830,7 +897,8 @@ public class CloudSyncManager {
                     .addOnSuccessListener(unused -> {
                         try {
                             db.collection(COL_DEVICES).document(deviceId).delete();
-                        } catch (Exception ignored) {}
+                        } catch (Exception ignored) {
+                        }
 
                         Log.i(TAG, "Device session revoked successfully: " + deviceId);
                         if (onSuccess != null) {
@@ -847,19 +915,23 @@ public class CloudSyncManager {
     }
 
     /**
-     * Send remote defense command to target device (e.g. REMOTE_ARM, REMOTE_DISARM, REMOTE_SCAN, REMOTE_KILL_SWITCH, ISOLATE_WORKSTATION)
+     * Send remote defense command to target device (e.g. REMOTE_ARM, REMOTE_DISARM,
+     * REMOTE_SCAN, REMOTE_KILL_SWITCH, ISOLATE_WORKSTATION)
      */
-    public void dispatchRemoteDefenseCommand(String targetDeviceId, String command, Runnable onSuccess, java.util.function.Consumer<String> onFailure) {
+    public void dispatchRemoteDefenseCommand(String targetDeviceId, String command, Runnable onSuccess,
+            java.util.function.Consumer<String> onFailure) {
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         String uid = user != null ? user.getUid() : "";
         sendRemoteDefenseCommand(uid, targetDeviceId, command, onSuccess, onFailure);
     }
 
-    public void sendRemoteDefenseCommand(String targetDeviceId, String command, Runnable onSuccess, java.util.function.Consumer<String> onFailure) {
+    public void sendRemoteDefenseCommand(String targetDeviceId, String command, Runnable onSuccess,
+            java.util.function.Consumer<String> onFailure) {
         dispatchRemoteDefenseCommand(targetDeviceId, command, onSuccess, onFailure);
     }
 
-    public void sendRemoteDefenseCommand(String uid, String targetDeviceId, String command, Runnable onSuccess, java.util.function.Consumer<String> onFailure) {
+    public void sendRemoteDefenseCommand(String uid, String targetDeviceId, String command, Runnable onSuccess,
+            java.util.function.Consumer<String> onFailure) {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
             if (db == null || uid == null || targetDeviceId == null || command == null) {
@@ -873,7 +945,8 @@ public class CloudSyncManager {
             cmdData.put("command", command);
             cmdData.put("status", "PENDING");
             cmdData.put("issuedAt", FieldValue.serverTimestamp());
-            cmdData.put("expiresAt", new com.google.firebase.Timestamp(new java.util.Date(System.currentTimeMillis()+5*60*1000L)));
+            cmdData.put("expiresAt",
+                    new com.google.firebase.Timestamp(new java.util.Date(System.currentTimeMillis() + 5 * 60 * 1000L)));
             cmdData.put("issuedBy", Build.MANUFACTURER + " " + Build.MODEL);
             cmdData.put("issuedByDeviceId", getDeviceId());
 
@@ -913,13 +986,15 @@ public class CloudSyncManager {
     /**
      * Start listening for remote defense commands directed to THIS hardware device
      */
-    private final java.util.Set<String> mRunningCommands=java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Set<String> mRunningCommands = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public synchronized void startCommandListener() {
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         FirebaseFirestore db = getDb();
-        if (user == null || db == null) return;
-        if (mCommandListener != null) return; // Already listening
+        if (user == null || db == null)
+            return;
+        if (mCommandListener != null)
+            return; // Already listening
 
         String uid = user.getUid();
         String myDeviceId = getDeviceId();
@@ -933,25 +1008,30 @@ public class CloudSyncManager {
                         Log.w(TAG, "Command listener error: " + e.getMessage());
                         return;
                     }
-                    if (querySnapshots == null || querySnapshots.isEmpty()) return;
+                    if (querySnapshots == null || querySnapshots.isEmpty())
+                        return;
 
                     for (DocumentSnapshot doc : querySnapshots.getDocuments()) {
                         String cmd = doc.getString("command");
                         String cmdId = doc.getId();
-                        if (cmd == null) continue;
+                        if (cmd == null)
+                            continue;
 
                         Log.i(TAG, "Received remote defense command: " + cmd + " (id: " + cmdId + ")");
 
-                        com.google.firebase.Timestamp expiry=doc.getTimestamp("expiresAt");
-                        if(expiry==null || expiry.toDate().getTime()<System.currentTimeMillis()){
-                            doc.getReference().update("status","EXPIRED");continue;
+                        com.google.firebase.Timestamp expiry = doc.getTimestamp("expiresAt");
+                        if (expiry == null || expiry.toDate().getTime() < System.currentTimeMillis()) {
+                            doc.getReference().update("status", "EXPIRED");
+                            continue;
                         }
                         String path = doc.getReference().getPath();
-                        if (!mRunningCommands.add(path)) continue;
+                        if (!mRunningCommands.add(path))
+                            continue;
                         try {
                             String previous = commandJournal().claim(path, System.currentTimeMillis());
                             if (previous != null) {
-                                finishRemoteCommand(doc.getReference(), "EXECUTED".equals(previous) ? "EXECUTED" : "FAILED");
+                                finishRemoteCommand(doc.getReference(),
+                                        "EXECUTED".equals(previous) ? "EXECUTED" : "FAILED");
                             } else {
                                 executeLocalDefenseCommand(cmd, uid, myDeviceId, doc.getReference());
                             }
@@ -983,11 +1063,19 @@ public class CloudSyncManager {
         Handler handler = new Handler(Looper.getMainLooper());
         java.util.concurrent.atomic.AtomicBoolean finished = new java.util.concurrent.atomic.AtomicBoolean();
         AntivirusScanService.ScanServiceListener listener = new AntivirusScanService.ScanServiceListener() {
-            public void onPhaseChanged(String phase, int progress) {}
-            public void onFileProgress(String file, int current, int total) {}
-            public void onScanCompleted(AntivirusScanEngine.ScanResult result) {}
-            @Override public void onScanCompleted(String completedId, AntivirusScanEngine.ScanResult result) {
-                if (!requestId.equals(completedId) || !finished.compareAndSet(false, true)) return;
+            public void onPhaseChanged(String phase, int progress) {
+            }
+
+            public void onFileProgress(String file, int current, int total) {
+            }
+
+            public void onScanCompleted(AntivirusScanEngine.ScanResult result) {
+            }
+
+            @Override
+            public void onScanCompleted(String completedId, AntivirusScanEngine.ScanResult result) {
+                if (!requestId.equals(completedId) || !finished.compareAndSet(false, true))
+                    return;
                 AntivirusScanService.unregisterListener(this);
                 finishRemoteCommand(command, result == null ? "FAILED" : "EXECUTED");
             }
@@ -1006,7 +1094,8 @@ public class CloudSyncManager {
         }
     }
 
-    private void executeLocalDefenseCommand(String cmd, String uid, String myDeviceId, com.google.firebase.firestore.DocumentReference command) {
+    private void executeLocalDefenseCommand(String cmd, String uid, String myDeviceId,
+            com.google.firebase.firestore.DocumentReference command) {
         new Handler(Looper.getMainLooper()).post(() -> {
             try {
                 if ("REMOTE_KILL_SWITCH".equalsIgnoreCase(cmd)) {
@@ -1049,6 +1138,9 @@ public class CloudSyncManager {
                 } else if ("FIND_RING".equalsIgnoreCase(cmd)) {
                     Log.i(TAG, "Find My Device: playing alarm ringtone");
                     FindMyDeviceHelper.playRingSound(mContext);
+                } else if ("FIND_STOP_RING".equalsIgnoreCase(cmd)) {
+                    Log.i(TAG, "Find My Device: stopping alarm ringtone");
+                    FindMyDeviceHelper.stopRingSound();
                 } else if ("FIND_LOCK".equalsIgnoreCase(cmd)) {
                     Log.i(TAG, "Find My Device: locking device");
                     FindMyDeviceHelper.lockDevice(mContext);
@@ -1064,13 +1156,16 @@ public class CloudSyncManager {
     }
 
     /**
-     * Listen for new devices registered to the same account and trigger security notification
+     * Listen for new devices registered to the same account and trigger security
+     * notification
      */
     public synchronized void startNewDeviceLoginListener() {
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         FirebaseFirestore db = getDb();
-        if (user == null || db == null) return;
-        if (mDeviceLoginListener != null) return; // Already listening
+        if (user == null || db == null)
+            return;
+        if (mDeviceLoginListener != null)
+            return; // Already listening
 
         String uid = user.getUid();
         String myDeviceId = getDeviceId();
@@ -1083,16 +1178,19 @@ public class CloudSyncManager {
                         Log.w(TAG, "Device login listener error: " + e.getMessage());
                         return;
                     }
-                    if (querySnapshots == null) return;
+                    if (querySnapshots == null)
+                        return;
 
                     for (DocumentChange dc : querySnapshots.getDocumentChanges()) {
                         if (dc.getType() == DocumentChange.Type.ADDED) {
                             DocumentSnapshot doc = dc.getDocument();
                             String devId = doc.getString("deviceId");
-                            if (devId == null || devId.isEmpty()) devId = doc.getId();
+                            if (devId == null || devId.isEmpty())
+                                devId = doc.getId();
 
                             // Skip our own device
-                            if (myDeviceId.equals(devId)) continue;
+                            if (myDeviceId.equals(devId))
+                                continue;
 
                             // Check heartbeat/creation time to only alert on new registrations
                             Timestamp ts = doc.getTimestamp("lastHeartbeat");
@@ -1110,14 +1208,17 @@ public class CloudSyncManager {
     }
 
     /**
-     * Listen for remote security events emitted by enrolled workstations (Desktop EDR)
+     * Listen for remote security events emitted by enrolled workstations (Desktop
+     * EDR)
      * and present actionable quarantine push notifications to the mobile operator.
      */
     public synchronized void startRemoteSocAlertListener() {
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         FirebaseFirestore db = getDb();
-        if (user == null || db == null) return;
-        if (mRemoteSocListener != null) return; // Already listening
+        if (user == null || db == null)
+            return;
+        if (mRemoteSocListener != null)
+            return; // Already listening
 
         String uid = user.getUid();
         String myDeviceId = getDeviceId();
@@ -1131,13 +1232,15 @@ public class CloudSyncManager {
                         Log.w(TAG, "SOC alert listener error: " + e.getMessage());
                         return;
                     }
-                    if (querySnapshots == null) return;
+                    if (querySnapshots == null)
+                        return;
 
                     for (DocumentChange dc : querySnapshots.getDocumentChanges()) {
                         if (dc.getType() == DocumentChange.Type.ADDED) {
                             DocumentSnapshot doc = dc.getDocument();
                             String sourceDeviceId = doc.getString("sourceDeviceId");
-                            if (myDeviceId.equals(sourceDeviceId)) continue;
+                            if (myDeviceId.equals(sourceDeviceId))
+                                continue;
 
                             String severity = doc.getString("severity");
                             if ("HIGH".equalsIgnoreCase(severity) || "CRITICAL".equalsIgnoreCase(severity)) {
@@ -1155,8 +1258,8 @@ public class CloudSyncManager {
                                                 workstationName != null ? workstationName : "KotSafe Workstation",
                                                 sourceDeviceId != null ? sourceDeviceId : "",
                                                 title != null ? title : "Suspicious EDR Anomaly",
-                                                description != null ? description : "Threat detected by Desktop Sentinel"
-                                        );
+                                                description != null ? description
+                                                        : "Threat detected by Desktop Sentinel");
                             }
                         }
                     }
@@ -1170,7 +1273,8 @@ public class CloudSyncManager {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
             FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-            if (db == null || user == null || target == null) return;
+            if (db == null || user == null || target == null)
+                return;
 
             String uid = user.getUid();
             String ruleId = target.replace('/', '_').replace('.', '_');
@@ -1194,14 +1298,17 @@ public class CloudSyncManager {
     }
 
     /**
-     * Listen for rules synced from other mesh devices (Desktop / Extension / other phones)
+     * Listen for rules synced from other mesh devices (Desktop / Extension / other
+     * phones)
      * and enforce them locally via SecurityBlocklistManager.
      */
     public synchronized void startCrossDeviceRuleSyncListener() {
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         FirebaseFirestore db = getDb();
-        if (user == null || db == null) return;
-        if (mRulesListener != null) return; // Already listening
+        if (user == null || db == null)
+            return;
+        if (mRulesListener != null)
+            return; // Already listening
 
         String uid = user.getUid();
         String myDeviceId = getDeviceId();
@@ -1213,15 +1320,19 @@ public class CloudSyncManager {
                         Log.w(TAG, "Rules sync listener error: " + e.getMessage());
                         return;
                     }
-                    if (querySnapshots == null) return;
+                    if (querySnapshots == null)
+                        return;
 
                     for (DocumentChange dc : querySnapshots.getDocumentChanges()) {
                         DocumentSnapshot doc = dc.getDocument();
                         String origin = doc.getString("originDeviceId");
                         // Do not re-process rules originating from this device
-                        if (myDeviceId.equals(origin)) continue;
-                        // Website mirrors are never incrementally unblocked: the canonical policy listener reconciles them.
-                        if (origin == null || "web-dashboard".equals(origin)) continue;
+                        if (myDeviceId.equals(origin))
+                            continue;
+                        // Website mirrors are never incrementally unblocked: the canonical policy
+                        // listener reconciles them.
+                        if (origin == null || "web-dashboard".equals(origin))
+                            continue;
 
                         String target = doc.getString("target");
                         String type = doc.getString("type");
@@ -1229,16 +1340,19 @@ public class CloudSyncManager {
                         String category = doc.getString("threatCategory");
                         Boolean enabled = doc.getBoolean("enabled");
 
-                        if (target == null || target.isEmpty()) continue;
+                        if (target == null || target.isEmpty())
+                            continue;
 
                         SecurityBlocklistManager blm = SecurityBlocklistManager.getInstance(mContext);
                         if (dc.getType() == DocumentChange.Type.REMOVED || (enabled != null && !enabled)) {
                             Log.i(TAG, "Cross-device rule removed: " + target);
                             blm.unblock(target);
-                        } else if (dc.getType() == DocumentChange.Type.ADDED || dc.getType() == DocumentChange.Type.MODIFIED) {
+                        } else if (dc.getType() == DocumentChange.Type.ADDED
+                                || dc.getType() == DocumentChange.Type.MODIFIED) {
                             if ("DROP".equalsIgnoreCase(action) || "BLOCK".equalsIgnoreCase(action)) {
                                 String reason = "Blocked by user";
-                                if (category != null && !category.isEmpty() && !category.equalsIgnoreCase("Custom Rule")) {
+                                if (category != null && !category.isEmpty()
+                                        && !category.equalsIgnoreCase("Custom Rule")) {
                                     reason = "Blocked by user (" + category + ")";
                                 }
                                 String source = "Mesh:" + (origin != null ? origin : "Web Dashboard");
@@ -1255,32 +1369,45 @@ public class CloudSyncManager {
                     }
                 });
 
-        // One authoritative, atomic dashboard snapshot. Acknowledge only after local application.
+        // One authoritative, atomic dashboard snapshot. Acknowledge only after local
+        // application.
         mDashboardPolicyListener = db.collection(COL_USERS).document(uid).addSnapshotListener((doc, error) -> {
-            if (error != null || doc == null || !doc.exists()) return;
+            if (error != null || doc == null || !doc.exists())
+                return;
             Object schema = doc.get("policySchemaVersion");
-            if (!(schema instanceof Number) || ((Number) schema).intValue() != 2) return;
+            if (!(schema instanceof Number) || ((Number) schema).intValue() != 2)
+                return;
             Object raw = doc.get("cloudFirewallRules");
             String version = doc.getString("rulesVersion");
-            if (!(raw instanceof List) || version == null || version.isEmpty()) return;
+            if (!(raw instanceof List) || version == null || version.isEmpty())
+                return;
             mExecutor.execute(() -> {
                 FirebaseUser active = FirebaseAuth.getInstance().getCurrentUser();
-                if (active == null || !uid.equals(active.getUid())) return;
+                if (active == null || !uid.equals(active.getUid()))
+                    return;
                 Map<String, Object> acknowledgement = new HashMap<>();
                 acknowledgement.put("version", version);
                 try {
                     int count = DashboardPolicyStore.apply(mContext, uid, (List<?>) raw);
-                    acknowledgement.put("status", "applied"); acknowledgement.put("ruleCount", count);
+                    acknowledgement.put("status", "applied");
+                    acknowledgement.put("ruleCount", count);
                     acknowledgement.put("appliedAt", FieldValue.serverTimestamp());
-                } catch (Exception invalid) { acknowledgement.put("status", "failed"); }
-                Map<String, Object> update = new HashMap<>(); update.put("policySync", acknowledgement);
-                db.collection(COL_USERS).document(uid).collection(COL_DEVICES).document(myDeviceId).set(update, SetOptions.merge());
+                } catch (Exception invalid) {
+                    acknowledgement.put("status", "failed");
+                }
+                Map<String, Object> update = new HashMap<>();
+                update.put("policySync", acknowledgement);
+                db.collection(COL_USERS).document(uid).collection(COL_DEVICES).document(myDeviceId).set(update,
+                        SetOptions.merge());
             });
         });
     }
 
     public synchronized void stopAllMeshListeners() {
-        if (mDashboardPolicyListener != null) { mDashboardPolicyListener.remove(); mDashboardPolicyListener = null; }
+        if (mDashboardPolicyListener != null) {
+            mDashboardPolicyListener.remove();
+            mDashboardPolicyListener = null;
+        }
         if (mCommandListener != null) {
             mCommandListener.remove();
             mCommandListener = null;
@@ -1295,4 +1422,3 @@ public class CloudSyncManager {
         }
     }
 }
-

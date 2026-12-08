@@ -125,9 +125,19 @@ public final class FindMyDeviceHelper {
         }
     }
 
+    private static android.media.Ringtone sActiveRingtone;
+    private static final Handler sRingHandler = new Handler(Looper.getMainLooper());
+    private static final Runnable sStopRingRunnable = FindMyDeviceHelper::stopRingSound;
+
     public static void playRingSound(Context context) {
         if (context == null) return;
         try {
+            stopRingSound();
+            android.media.AudioManager am = (android.media.AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                int maxVol = am.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM);
+                am.setStreamVolume(android.media.AudioManager.STREAM_ALARM, maxVol, 0);
+            }
             Uri alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
             if (alarmUri == null) {
                 alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
@@ -138,14 +148,21 @@ public final class FindMyDeviceHelper {
                     .setUsage(AudioAttributes.USAGE_ALARM)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build());
+            sActiveRingtone = ringtone;
             ringtone.play();
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                try {
-                    if (ringtone.isPlaying()) ringtone.stop();
-                } catch (Exception ignored) {}
-            }, 15_000L);
+            sRingHandler.postDelayed(sStopRingRunnable, 180_000L);
         } catch (Exception e) {
             Log.w(TAG, "Failed to play Find My Device ring: " + e.getMessage());
+        }
+    }
+
+    public static void stopRingSound() {
+        sRingHandler.removeCallbacks(sStopRingRunnable);
+        if (sActiveRingtone != null) {
+            try {
+                if (sActiveRingtone.isPlaying()) sActiveRingtone.stop();
+            } catch (Exception ignored) {}
+            sActiveRingtone = null;
         }
     }
 
