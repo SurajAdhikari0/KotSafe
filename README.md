@@ -27,8 +27,10 @@
 > **KotSafe is currently undergoing heavy architectural modernization and rapid active development.**  
 > Because cutting-edge native packet engines (KotEngine C++/JNI), on-device neural AI models, and P2P mesh routing protocols are continuously evolving:
 > * **Expect bugs, instability, and rough edges:** You may encounter crashes, performance quirks, or incomplete features in current builds.
+> * **No liability:** You can install and use KotSafe now for testing, but we are not responsible for any suspicious activity using P2P or any issues in detecting suspicious artifacts.
 > * **Not recommended for mission-critical production environments** without prior isolated testing.
-> * **Found a bug?** Please submit detailed crash traces, logs, or reproduction steps via [GitHub Issues](https://github.com/SurajAdhikari0/KotSafe/issues). Community contributions and feedback are greatly appreciated!
+> * **ChatGPT MCP (Beta):** See [docs/CHATGPT_MCP_SETUP.md](docs/CHATGPT_MCP_SETUP.md) for setup instructions.
+> * **Want to contribute?** Share ideas or submit PRs via [GitHub Issues](https://github.com/SurajAdhikari0/KotSafe/issues) or [kotsafe.com/contribute](https://kotsafe.com/contribute).
 
 ---
 
