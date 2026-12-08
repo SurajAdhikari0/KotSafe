@@ -30,6 +30,8 @@
 > * **No liability:** You can install and use KotSafe now for testing, but we are not responsible for any suspicious activity using P2P or any issues in detecting suspicious artifacts.
 > * **Not recommended for mission-critical production environments** without prior isolated testing.
 > * **ChatGPT MCP (Beta):** See [docs/CHATGPT_MCP_SETUP.md](docs/CHATGPT_MCP_SETUP.md) for setup instructions.
+> * **Find My Device (Opt-In):** Enable in **Settings → KotSafe Shield** to locate, ring, or lock your device from `kotsafe.com/dashboard` or ChatGPT MCP.
+> * **Advanced Developer Mode:** Hidden by default; tap **App version** 7 times in **About** to unlock developer tools (including **Connect KotSafe TV**).
 > * **Want to contribute?** Share ideas or submit PRs via [GitHub Issues](https://github.com/SurajAdhikari0/KotSafe/issues) or [kotsafe.com/contribute](https://kotsafe.com/contribute).
 
 ---
