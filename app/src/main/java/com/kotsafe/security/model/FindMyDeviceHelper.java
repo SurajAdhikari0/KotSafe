@@ -149,7 +149,23 @@ public final class FindMyDeviceHelper {
             if (cm == null) return "Unknown";
             NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
             if (caps == null) return "Offline";
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "Wi-Fi";
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+                        == PackageManager.PERMISSION_GRANTED) {
+                    android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager)
+                            context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                    if (wm != null && wm.getConnectionInfo() != null) {
+                        String ssid = wm.getConnectionInfo().getSSID();
+                        if (ssid != null) {
+                            ssid = ssid.replaceAll("^\"|\"$", "");
+                            if (!ssid.isEmpty() && !"<unknown ssid>".equalsIgnoreCase(ssid)) {
+                                return "Wi-Fi (" + ssid + ")";
+                            }
+                        }
+                    }
+                }
+                return "Wi-Fi";
+            }
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "Cellular";
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return "Ethernet";
             return "Connected";
