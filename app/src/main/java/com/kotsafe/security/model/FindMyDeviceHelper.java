@@ -72,26 +72,6 @@ public final class FindMyDeviceHelper {
         }
 
         payload.put("locationPermission", true);
-        try {
-            LocationManager lm = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
-            if (lm != null) {
-                Location best = null;
-                for (String provider : lm.getProviders(true)) {
-                    Location loc = lm.getLastKnownLocation(provider);
-                    if (loc != null && (best == null || loc.getTime() > best.getTime())) {
-                        best = loc;
-                    }
-                }
-                if (best != null) {
-                    payload.put("lat", best.getLatitude());
-                    payload.put("lon", best.getLongitude());
-                    payload.put("accuracyMeters", best.getAccuracy());
-                    payload.put("locationTime", best.getTime());
-                }
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to read last known location: " + e.getMessage());
-        }
         return payload;
     }
 
