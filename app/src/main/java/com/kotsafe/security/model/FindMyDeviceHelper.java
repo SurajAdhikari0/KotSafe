@@ -55,6 +55,7 @@ public final class FindMyDeviceHelper {
         boolean enabled = isEnabled(context);
         payload.put("enabled", enabled);
         payload.put("batteryPct", getBatteryPercent(context));
+        payload.put("networkType", getNetworkType(context));
         payload.put("updatedAt", System.currentTimeMillis());
 
         if (!enabled || context == null) {
