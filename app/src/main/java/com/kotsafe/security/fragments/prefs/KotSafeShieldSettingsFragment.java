@@ -11,21 +11,49 @@ import com.kotsafe.security.R;
 
 public class KotSafeShieldSettingsFragment extends SettingsSubFragment {
     private androidx.activity.result.ActivityResultLauncher<String[]> mFindMyDeviceLocationLauncher;
+    private androidx.activity.result.ActivityResultLauncher<String> mFindMyDeviceBgLocationLauncher;
     private androidx.preference.SwitchPreferenceCompat mFindMyDevicePref;
 
     @Override
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
         setPreferencesFromResource(R.xml.pref_kotsafe_shield, rootKey);
         mFindMyDevicePref = findPreference(com.kotsafe.security.model.FindMyDeviceHelper.PREF_FIND_MY_DEVICE);
+        mFindMyDeviceBgLocationLauncher = registerForActivityResult(
+                new androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                bgGranted -> {
+                    if (mFindMyDevicePref != null) {
+                        mFindMyDevicePref.setChecked(true);
+                    }
+                    com.kotsafe.security.model.FindMyDeviceHelper.setEnabled(requireContext(), true);
+                });
         mFindMyDeviceLocationLauncher = registerForActivityResult(
                 new androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
                 result -> {
                     boolean granted = Boolean.TRUE.equals(result.get(android.Manifest.permission.ACCESS_FINE_LOCATION))
                             || Boolean.TRUE.equals(result.get(android.Manifest.permission.ACCESS_COARSE_LOCATION));
-                    if (mFindMyDevicePref != null) {
-                        mFindMyDevicePref.setChecked(granted);
+                    if (!granted) {
+                        if (mFindMyDevicePref != null) mFindMyDevicePref.setChecked(false);
+                        com.kotsafe.security.model.FindMyDeviceHelper.setEnabled(requireContext(), false);
+                        return;
                     }
-                    com.kotsafe.security.model.FindMyDeviceHelper.setEnabled(requireContext(), granted);
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
+                            && androidx.core.content.ContextCompat.checkSelfPermission(
+                                    requireContext(), android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                            != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                                .setTitle("Allow Background Location")
+                                .setMessage("To locate your phone even when KotSafe is closed or your device is lost, please select \"Allow all the time\" on the next screen.")
+                                .setNegativeButton("Keep While Using App", (d, w) -> {
+                                    if (mFindMyDevicePref != null) mFindMyDevicePref.setChecked(true);
+                                    com.kotsafe.security.model.FindMyDeviceHelper.setEnabled(requireContext(), true);
+                                })
+                                .setPositiveButton("Continue", (d, w) -> mFindMyDeviceBgLocationLauncher.launch(
+                                        android.Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+                                .show();
+                        return;
+                    }
+                    if (mFindMyDevicePref != null) mFindMyDevicePref.setChecked(true);
+                    com.kotsafe.security.model.FindMyDeviceHelper.setEnabled(requireContext(), true);
                 });
         if (mFindMyDevicePref != null) {
             mFindMyDevicePref.setOnPreferenceChangeListener((preference, value) -> {
