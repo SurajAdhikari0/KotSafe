@@ -167,7 +167,8 @@ public class CloudSyncManager {
             deviceData.put("deviceId", deviceId);
             deviceData.put("platform", "android");
             deviceData.put("deviceType", "android");
-            deviceData.put("commandCapabilities", java.util.Arrays.asList("REMOTE_SCAN", "REMOTE_DISARM", "REMOTE_KILL_SWITCH"));
+            deviceData.put("commandCapabilities", java.util.Arrays.asList("REMOTE_SCAN", "REMOTE_DISARM", "REMOTE_KILL_SWITCH", "FIND_LOCATE", "FIND_RING", "FIND_LOCK"));
+            deviceData.put("findMyDevice", FindMyDeviceHelper.buildStatusPayload(mContext));
             deviceData.put("supportsWebsitePolicy", true);
             deviceData.put("ownerUid", uid);
             deviceData.put("model", Build.MANUFACTURER + " " + Build.MODEL);
@@ -241,7 +242,8 @@ public class CloudSyncManager {
                 heartbeat.put("countryCode", devCountry);
                 heartbeat.put("countryName", Geolocation.getCountryName(devCountry));
             }
-            heartbeat.put("commandCapabilities", java.util.Arrays.asList("REMOTE_SCAN", "REMOTE_DISARM", "REMOTE_KILL_SWITCH"));
+            heartbeat.put("commandCapabilities", java.util.Arrays.asList("REMOTE_SCAN", "REMOTE_DISARM", "REMOTE_KILL_SWITCH", "FIND_LOCATE", "FIND_RING", "FIND_LOCK"));
+            heartbeat.put("findMyDevice", FindMyDeviceHelper.buildStatusPayload(mContext));
             heartbeat.put("supportsWebsitePolicy", true);
             heartbeat.put("platform", "android");
             Map<String, Object> devicePosture = new HashMap<>();
@@ -1037,6 +1039,19 @@ public class CloudSyncManager {
                     if (CaptureService.isServiceActive()) {
                         CaptureService.stopService();
                     }
+                } else if ("FIND_LOCATE".equalsIgnoreCase(cmd)) {
+                    Log.i(TAG, "Find My Device: refreshing device location");
+                    FirebaseFirestore fdb = getDb();
+                    if (fdb != null && uid != null && myDeviceId != null) {
+                        fdb.collection(COL_USERS).document(uid).collection(COL_DEVICES).document(myDeviceId)
+                                .update("findMyDevice", FindMyDeviceHelper.buildStatusPayload(mContext));
+                    }
+                } else if ("FIND_RING".equalsIgnoreCase(cmd)) {
+                    Log.i(TAG, "Find My Device: playing alarm ringtone");
+                    FindMyDeviceHelper.playRingSound(mContext);
+                } else if ("FIND_LOCK".equalsIgnoreCase(cmd)) {
+                    Log.i(TAG, "Find My Device: locking device");
+                    FindMyDeviceHelper.lockDevice(mContext);
                 } else {
                     throw new IllegalStateException("This remote command requires local user confirmation.");
                 }

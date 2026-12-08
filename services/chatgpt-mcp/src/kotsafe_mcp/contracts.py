@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 Id = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
 Key = Annotated[str, Field(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
 ErrorCode = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Z0-9_]+$")]
-Action = Literal["get_device_status", "get_soc_posture", "get_traffic_summary", "get_network_incidents",
+Action = Literal["get_device_status", "get_soc_posture", "find_my_device", "get_traffic_summary", "get_network_incidents",
                  "run_local_analysis", "get_security_report", "get_diagnostics", "list_exit_nodes",
                  "set_firewall_state", "set_vpn_state", "start_scan", "probe_exit_nodes",
                  "recommend_exit_node", "lookup_threat_indicator", "contain_threat"]
@@ -64,7 +64,7 @@ CAPABILITIES = frozenset(("status", "traffic", "local_ai", "reports", "diagnosti
                          "dns", "app_policies", "capture_tools", "automation", "quarantine"))
 SCOPES = frozenset("kotsafe:" + name for name in CAPABILITIES)
 ACTION_CAPABILITY = dict(zip(
-    ("get_device_status", "get_soc_posture", "get_traffic_summary", "get_network_incidents",
+    ("get_device_status", "get_soc_posture", "find_my_device", "get_traffic_summary", "get_network_incidents",
      "run_local_analysis", "get_security_report", "get_diagnostics", "list_exit_nodes",
      "set_firewall_state", "set_vpn_state", "start_scan", "probe_exit_nodes",
      "recommend_exit_node", "lookup_threat_indicator", "contain_threat"),
@@ -73,7 +73,7 @@ ACTION_CAPABILITY = dict(zip(
      "firewall", "vpn", "scans", "exit_nodes",
      "exit_nodes", "threat_intelligence", "firewall")
 ))
-READ_ACTIONS = frozenset(("get_device_status", "get_soc_posture", "get_traffic_summary", "get_network_incidents",
+READ_ACTIONS = frozenset(("get_device_status", "get_soc_posture", "find_my_device", "get_traffic_summary", "get_network_incidents",
                           "get_security_report", "get_diagnostics", "list_exit_nodes",
                           "recommend_exit_node", "lookup_threat_indicator"))
 

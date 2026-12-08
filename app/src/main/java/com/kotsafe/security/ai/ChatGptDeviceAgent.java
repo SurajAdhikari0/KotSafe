@@ -84,6 +84,7 @@ public final class ChatGptDeviceAgent {
     static {
         ACTIONS.put("get_device_status", Capability.STATUS);
         ACTIONS.put("get_soc_posture", Capability.STATUS);
+        ACTIONS.put("find_my_device", Capability.STATUS);
         ACTIONS.put("get_traffic_summary", Capability.TRAFFIC);
         ACTIONS.put("get_network_incidents", Capability.TRAFFIC);
         ACTIONS.put("run_local_analysis", Capability.LOCAL_AI);
@@ -749,6 +750,8 @@ public final class ChatGptDeviceAgent {
                         .put("active_connections", stats.active_conns).put("dns_queries", stats.num_dns_queries);
             case "get_soc_posture":
                 return ChatGptSocBridge.getSocPosture(context);
+            case "find_my_device":
+                return new JSONObject(com.kotsafe.security.model.FindMyDeviceHelper.buildStatusPayload(context));
             case "get_network_incidents":
                 return ChatGptSocBridge.getNetworkIncidents(context);
             case "get_security_report":

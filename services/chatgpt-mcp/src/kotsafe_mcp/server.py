@@ -277,6 +277,11 @@ def create_server(config, store, probe_provider=None, oauth_exchange=None):
         """Request deep device SOC posture: security score, patch age, VPN lockdown, Travel Mode, stalkerware risk, MITRE threats, and alerts summary."""
         return queue(device_id, "get_soc_posture", request_id)
 
+    @tool("kotsafe:status", True)
+    async def find_my_device(device_id: Id, request_id: Key) -> dict:
+        """Fetch the device's Find My Device status: opt-in state, last known GPS coordinates, accuracy, battery percentage, and network type."""
+        return queue(device_id, "find_my_device", request_id)
+
     @tool("kotsafe:traffic", True)
     async def get_traffic_summary(device_id: Id, request_id: Key) -> dict:
         """Request bounded aggregate traffic counters for the current capture; no raw packets or history."""
