@@ -490,7 +490,10 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
             updateTvPreferenceVisibility();
 
             Preference devPref = findPreference("advanced_developer_settings");
+            boolean devUnlocked = PreferenceManager.getDefaultSharedPreferences(requireContext())
+                    .getBoolean("pref_developer_mode_unlocked", false);
             if (devPref != null) {
+                devPref.setVisible(devUnlocked);
                 if (!com.kotsafe.security.model.KotSafeUserManager.isUserAuthenticated(requireContext())) {
                     devPref.setSummary("🔒 Sign-in required • Deep packet capture, TLS decryption & Wireshark tools");
                 } else {
@@ -509,9 +512,12 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
         private void updateTvPreferenceVisibility() {
             Preference tvPref = findPreference("pref_connect_kotsafe_tv");
             if (tvPref != null) {
+                android.content.SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
+                boolean devUnlocked = prefs.getBoolean("pref_developer_mode_unlocked", false);
+                boolean tvEnabled = prefs.getBoolean("pref_dev_kotsafe_tv_enabled", false);
                 boolean isGuest = com.kotsafe.security.model.KotSafeUserManager.isGuestMode(requireContext());
                 boolean isAuth = com.kotsafe.security.model.KotSafeUserManager.isUserAuthenticated(requireContext());
-                tvPref.setVisible(!isGuest && isAuth);
+                tvPref.setVisible(!isGuest && isAuth && devUnlocked && tvEnabled);
             }
         }
 

@@ -261,7 +261,8 @@ public class AboutActivity extends BaseActivity implements MenuProvider {
         TextView appVersion = findViewById(R.id.app_version);
         if (appVersion != null) {
             appVersion.setText(formattedVer);
-            appVersion.setOnClickListener(v -> showBuildInfoDialog());
+            appVersion.setOnClickListener(v -> handleVersionTap());
+            appVersion.setOnLongClickListener(v -> { showBuildInfoDialog(); return true; });
         }
 
         TextView headerFlavor = findViewById(R.id.header_build_flavor);
@@ -285,6 +286,25 @@ public class AboutActivity extends BaseActivity implements MenuProvider {
         View headerBadgesRow = findViewById(R.id.header_badges_row);
         if (headerBadgesRow != null) {
             headerBadgesRow.setOnClickListener(v -> showBuildInfoDialog());
+        }
+    }
+
+    private int mVersionTapCount = 0;
+
+    private void handleVersionTap() {
+        android.content.SharedPreferences prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(this);
+        if (prefs.getBoolean("pref_developer_mode_unlocked", false)) {
+            android.widget.Toast.makeText(this, "You are already a developer.", android.widget.Toast.LENGTH_SHORT).show();
+            showBuildInfoDialog();
+            return;
+        }
+        mVersionTapCount++;
+        int remaining = 7 - mVersionTapCount;
+        if (remaining <= 0) {
+            prefs.edit().putBoolean("pref_developer_mode_unlocked", true).apply();
+            android.widget.Toast.makeText(this, "You are now a developer! Advanced Developer Mode unlocked.", android.widget.Toast.LENGTH_LONG).show();
+        } else if (remaining <= 4) {
+            android.widget.Toast.makeText(this, "You are now " + remaining + " steps away from being a developer.", android.widget.Toast.LENGTH_SHORT).show();
         }
     }
 
