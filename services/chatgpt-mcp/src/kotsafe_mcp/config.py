@@ -27,6 +27,13 @@ class Config:
     cloudflare_account_id: str = ""
     cloudflare_api_token: str = field(default="", repr=False)
     listen_port: int = 8797
+    authorization_endpoint: str = ""
+    token_endpoint: str = ""
+    connect_client_id: str = ""
+    oauth_private_key_pem: bytes = field(default=b"", repr=False)
+    firebase_web_api_key: str = ""
+    firebase_auth_domain: str = ""
+    admin_subjects: frozenset[str] = frozenset()
 
     def __post_init__(self):
         https_origin(self.origin)
@@ -55,6 +62,14 @@ class Config:
             raise ValueError("Invalid Firebase public verification keys")
         if not 15 <= self.agent_freshness <= 120 or not 30 <= self.command_ttl <= 300:
             raise ValueError("Invalid freshness or command lifetime")
+        if self.connect_client_id and self.connect_client_id not in self.client_ids:
+            raise ValueError("Connect client ID must be in configured OAuth client IDs")
+        for endpoint in (self.authorization_endpoint, self.token_endpoint):
+            if endpoint:
+                eu = urlsplit(endpoint)
+                if (eu.scheme != "https" or eu.hostname != u.hostname or eu.username
+                        or eu.password or eu.query or eu.fragment):
+                    raise ValueError("OAuth endpoints must use the configured HTTPS issuer host")
 
     @property
     def resource(self):
@@ -73,4 +88,16 @@ class Config:
             cloudflare_account_id=os.environ.get("KOTSAFE_CLOUDFLARE_ACCOUNT_ID", ""),
             cloudflare_api_token=os.environ.get("KOTSAFE_CLOUDFLARE_API_TOKEN", ""),
             listen_port=int(os.environ.get("KOTSAFE_MCP_PORT", "8797")),
+            authorization_endpoint=os.environ.get("KOTSAFE_OAUTH_AUTHORIZATION_ENDPOINT", ""),
+            token_endpoint=os.environ.get("KOTSAFE_OAUTH_TOKEN_ENDPOINT", ""),
+            connect_client_id=os.environ.get("KOTSAFE_CONNECT_CLIENT_ID", ""),
+            oauth_private_key_pem=(
+                Path(os.environ["KOTSAFE_OAUTH_PRIVATE_KEY_FILE"]).read_bytes()
+                if os.environ.get("KOTSAFE_OAUTH_PRIVATE_KEY_FILE") else b""
+            ),
+            firebase_web_api_key=os.environ.get("KOTSAFE_FIREBASE_WEB_API_KEY", ""),
+            firebase_auth_domain=os.environ.get("KOTSAFE_FIREBASE_AUTH_DOMAIN", ""),
+            admin_subjects=frozenset(
+                x.strip() for x in os.environ.get("KOTSAFE_ADMIN_UIDS", "").split(",") if x.strip()
+            ),
         )

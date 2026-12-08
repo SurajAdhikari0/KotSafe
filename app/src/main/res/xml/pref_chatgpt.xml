@@ -1,25 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
-    <PreferenceCategory app:title="@string/chatgpt_connection_category">
-        <Preference
-            app:key="chatgpt_connection_status"
-            app:title="@string/chatgpt_not_connected"
-            app:summary="@string/chatgpt_pending_summary"
-            app:selectable="false"
-            app:iconSpaceReserved="false" />
-        <Preference
-            app:key="chatgpt_connect"
-            app:title="@string/chatgpt_connect_title"
-            app:summary="@string/chatgpt_connect_summary"
-            app:icon="@drawable/ic_pref_ai_engine"
-            app:iconSpaceReserved="true" />
-        <Preference
-            app:key="chatgpt_disconnect"
-            app:title="@string/chatgpt_disconnect_title"
-            app:summary="@string/chatgpt_disconnect_summary"
-            app:enabled="false"
-            app:iconSpaceReserved="false" />
-    </PreferenceCategory>
+    <com.kotsafe.security.ai.ChatGptConnectionCardPreference
+        app:key="chatgpt_hero_card"
+        app:selectable="false"
+        app:iconSpaceReserved="false" />
+
+    <Preference
+        app:key="chatgpt_mcp_guide"
+        app:title="@string/chatgpt_mcp_guide_title"
+        app:summary="@string/chatgpt_mcp_guide_summary"
+        app:icon="@drawable/ic_globe"
+        app:iconSpaceReserved="true" />
+
     <PreferenceCategory app:title="@string/chatgpt_access_category">
         <Preference
             app:key="chatgpt_access_summary"
@@ -30,14 +22,24 @@
             app:key="chatgpt_allow_all"
             app:title="@string/chatgpt_allow_all_title"
             app:summary="@string/chatgpt_allow_all_summary"
+            app:icon="@drawable/ic_bolt"
+            app:iconSpaceReserved="true"
             app:persistent="false"
-            app:defaultValue="false"
-            app:iconSpaceReserved="false" />
+            app:defaultValue="false" />
+        <SwitchPreferenceCompat
+            app:key="chatgpt_auto_approve_writes"
+            app:title="@string/chatgpt_auto_approve_writes_title"
+            app:summary="@string/chatgpt_auto_approve_writes_summary"
+            app:icon="@drawable/ic_pref_ai_engine"
+            app:iconSpaceReserved="true"
+            app:persistent="false"
+            app:defaultValue="false" />
         <Preference
             app:key="chatgpt_reset_access"
             app:title="@string/chatgpt_reset_title"
             app:summary="@string/chatgpt_reset_summary"
-            app:iconSpaceReserved="false" />
+            app:icon="@drawable/ic_cancel"
+            app:iconSpaceReserved="true" />
     </PreferenceCategory>
     <PreferenceCategory app:key="chatgpt_view_access" app:title="@string/chatgpt_view_category" />
     <PreferenceCategory app:key="chatgpt_control_access" app:title="@string/chatgpt_control_category" />
@@ -47,6 +49,7 @@
             app:title="@string/chatgpt_privacy_title"
             app:summary="@string/chatgpt_privacy_summary"
             app:selectable="false"
-            app:iconSpaceReserved="false" />
+            app:icon="@drawable/ic_cat_ai"
+            app:iconSpaceReserved="true" />
     </PreferenceCategory>
 </PreferenceScreen>

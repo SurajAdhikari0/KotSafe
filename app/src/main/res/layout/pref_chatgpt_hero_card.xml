@@ -1,0 +1,318 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="16dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="8dp">
+
+    <LinearLayout
+        android:id="@+id/chatgpt_hero_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_chatgpt_hero_card"
+        android:orientation="vertical"
+        android:padding="18dp">
+
+        <!-- Header: AI emblem + Status badge -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:id="@+id/chatgpt_hero_icon_bg"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:background="@drawable/bg_chatgpt_metric_tile">
+
+                <ImageView
+                    android:id="@+id/chatgpt_hero_icon"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/chatgpt_settings_title"
+                    android:src="@drawable/ic_cat_ai"
+                    app:tint="@color/ks_blue" />
+            </FrameLayout>
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <ProgressBar
+                android:id="@+id/chatgpt_hero_progress"
+                style="?android:attr/progressBarStyleSmall"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_marginEnd="8dp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/chatgpt_hero_status_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/ks_bg_badge_blue"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.06"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="5dp"
+                android:text="@string/chatgpt_badge_ready"
+                android:textAllCaps="true"
+                android:textColor="@color/ks_blue"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Title & Subtitle -->
+        <TextView
+            android:id="@+id/chatgpt_hero_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/chatgpt_connect_title"
+            android:textColor="@color/ks_ink"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/chatgpt_hero_subtitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:lineSpacingExtra="2dp"
+            android:text="@string/chatgpt_hero_disconnected_desc"
+            android:textColor="@color/ks_grey"
+            android:textSize="13sp" />
+
+        <!-- Feature highlights when disconnected -->
+        <LinearLayout
+            android:id="@+id/chatgpt_hero_features_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chatgpt_metric_tile"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingVertical="6dp"
+                android:text="@string/chatgpt_chip_soc"
+                android:textColor="@color/ks_ink"
+                android:textSize="11sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chatgpt_metric_tile"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingVertical="6dp"
+                android:text="@string/chatgpt_chip_firewall"
+                android:textColor="@color/ks_ink"
+                android:textSize="11sp" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chatgpt_metric_tile"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:paddingVertical="6dp"
+                android:text="@string/chatgpt_chip_scans"
+                android:textColor="@color/ks_ink"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Connected stats strip -->
+        <LinearLayout
+            android:id="@+id/chatgpt_hero_metrics_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chatgpt_metric_tile"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="10dp">
+
+                <TextView
+                    android:id="@+id/chatgpt_metric_perms_val"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="0/15"
+                    android:textColor="@color/ks_ink"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/chatgpt_metric_permissions"
+                    android:textColor="@color/ks_grey"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chatgpt_metric_tile"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="10dp">
+
+                <TextView
+                    android:id="@+id/chatgpt_metric_writes_val"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/chatgpt_metric_write_ask"
+                    android:textColor="@color/ks_ink"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/chatgpt_metric_write_mode"
+                    android:textColor="@color/ks_grey"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_chatgpt_metric_tile"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="10dp">
+
+                <TextView
+                    android:id="@+id/chatgpt_metric_fw_val"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/chatgpt_metric_fw_off"
+                    android:textColor="@color/ks_ink"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="@string/chatgpt_metric_protection"
+                    android:textColor="@color/ks_grey"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Primary Action + Optional Refresh Row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/chatgpt_btn_primary"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_weight="1.5"
+                android:fontFamily="sans-serif-medium"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="@string/chatgpt_connect_title"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                app:backgroundTint="@color/colorPrimary"
+                app:cornerRadius="12dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/chatgpt_btn_refresh"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-medium"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="@string/chatgpt_check_now"
+                android:textAllCaps="false"
+                android:textColor="@color/ks_ink"
+                android:textSize="13sp"
+                android:visibility="gone"
+                app:cornerRadius="12dp"
+                app:strokeColor="@color/ks_stroke"
+                app:strokeWidth="1dp" />
+        </LinearLayout>
+
+        <!-- Secondary Pair Code button (disconnected) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/chatgpt_btn_pair_code"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="8dp"
+            android:fontFamily="sans-serif-medium"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="@string/chatgpt_pair_with_code"
+            android:textAllCaps="false"
+            android:textColor="@color/ks_grey"
+            android:textSize="13sp"
+            app:cornerRadius="12dp"
+            app:strokeColor="@color/ks_stroke"
+            app:strokeWidth="1dp" />
+
+        <!-- Prominent Disconnect button (visible when paired/connected) -->
+        <TextView
+            android:id="@+id/chatgpt_btn_disconnect"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_chatgpt_disconnect_btn"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:foreground="?attr/selectableItemBackground"
+            android:gravity="center"
+            android:text="@string/chatgpt_disconnect_title"
+            android:textColor="@color/ks_danger"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>

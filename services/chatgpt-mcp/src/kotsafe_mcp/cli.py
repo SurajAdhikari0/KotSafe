@@ -28,6 +28,9 @@ def main():
     p.add_argument("jti")
     p.add_argument("expires", type=int)
     sub.add_parser("prune")
+    p = sub.add_parser("set-admin")
+    p.add_argument("subject", help="Verified Firebase/OAuth subject UID")
+    p.add_argument("--revoke", action="store_true", help="Revoke admin access instead of granting")
     args = parser.parse_args()
     store = Store(Config.from_env().database)
     try:
@@ -46,6 +49,8 @@ def main():
             store.disconnect(args.device)
         elif args.command == "revoke-token":
             store.revoke_token(args.jti, args.expires)
+        elif args.command == "set-admin":
+            store.set_admin(args.subject, not args.revoke)
         else:
             store.prune()
     finally:

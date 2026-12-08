@@ -9,6 +9,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.os.Build;
 import android.provider.Settings;
+import android.telephony.TelephonyManager;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -20,13 +21,17 @@ import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
 import com.google.firebase.firestore.SetOptions;
 import com.kotsafe.security.BuildConfig;
+import com.kotsafe.security.Geolocation;
 
+import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
 import android.os.Handler;
 import android.os.Looper;
 import com.google.firebase.Timestamp;
@@ -69,6 +74,9 @@ public class CloudSyncManager {
     private static volatile CloudSyncManager sInstance;
     private final Context mContext;
     private final ExecutorService mExecutor = Executors.newSingleThreadExecutor();
+    private Geolocation mGeolocation;
+    private volatile String mLastSelfPublicIp;
+    private static final Pattern IPV4_PATTERN = Pattern.compile("^((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)$");
 
     private CloudSyncManager(Context context) {
         mContext = context.getApplicationContext();
@@ -172,6 +180,11 @@ public class CloudSyncManager {
             deviceData.put("meshStatus", "Not verified");
             deviceData.put("threatScore", null);
             deviceData.put("lastHeartbeat", FieldValue.serverTimestamp());
+            String devCountry = resolveDeviceCountryCode();
+            if (isPermittedClientOrGatewayCountry(devCountry)) {
+                deviceData.put("countryCode", devCountry);
+                deviceData.put("countryName", Geolocation.getCountryName(devCountry));
+            }
 
             db.collection(COL_USERS).document(uid)
                     .collection(COL_DEVICES).document(deviceId)
@@ -223,6 +236,11 @@ public class CloudSyncManager {
             Map<String, Object> heartbeat = new HashMap<>();
             heartbeat.put("isOnline", true);
             heartbeat.put("lastHeartbeat", FieldValue.serverTimestamp());
+            String devCountry = resolveDeviceCountryCode();
+            if (isPermittedClientOrGatewayCountry(devCountry)) {
+                heartbeat.put("countryCode", devCountry);
+                heartbeat.put("countryName", Geolocation.getCountryName(devCountry));
+            }
             heartbeat.put("commandCapabilities", java.util.Arrays.asList("REMOTE_SCAN", "REMOTE_DISARM", "REMOTE_KILL_SWITCH"));
             heartbeat.put("supportsWebsitePolicy", true);
             heartbeat.put("platform", "android");
@@ -296,6 +314,14 @@ public class CloudSyncManager {
             node.put("activePeersCount", activePeers);
             node.put("lastHeartbeat", FieldValue.serverTimestamp());
             node.put("isVerified", true);
+            if (publicIp != null && !publicIp.trim().isEmpty()) {
+                mLastSelfPublicIp = publicIp.trim();
+            }
+            String nodeCountry = resolveCountryCodeOffline(publicIp, null);
+            if (isPermittedClientOrGatewayCountry(nodeCountry)) {
+                node.put("countryCode", nodeCountry);
+                node.put("countryName", Geolocation.getCountryName(nodeCountry));
+            }
 
             db.collection(COL_P2P_NODES).document(nodeId)
                     .set(node, SetOptions.merge())
@@ -417,20 +443,40 @@ public class CloudSyncManager {
      * Audit log for active P2P connection session
      */
     public void recordP2PSession(String sessionId, String hostUid, String nodeId, long bytesTransferred, String status) {
+        recordP2PSession(sessionId, hostUid, nodeId, bytesTransferred, status, null, null);
+    }
+
+    public void recordP2PSession(String sessionId, String hostUid, String nodeId, long bytesTransferred,
+                                 String status, String hostCountryCode, String hostPublicIp) {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
             FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-            if (db == null || user == null) return;
+            if (db == null || user == null || sessionId == null || sessionId.isEmpty()) return;
 
             Map<String, Object> session = new HashMap<>();
             session.put("sessionId", sessionId);
             session.put("clientUid", user.getUid());
             session.put("clientDeviceId", getDeviceId());
+            session.put("clientModel", (Build.MANUFACTURER + " " + Build.MODEL).trim());
             session.put("hostUid", hostUid);
             session.put("nodeId", nodeId);
             session.put("bytesTransferred", bytesTransferred);
             session.put("status", status != null ? status : "ACTIVE");
             session.put("updatedAt", FieldValue.serverTimestamp());
+
+            String clientCc = resolveDeviceCountryCode();
+            if (isPermittedClientOrGatewayCountry(clientCc)) {
+                session.put("clientCountryCode", clientCc);
+                session.put("clientCountryName", Geolocation.getCountryName(clientCc));
+            }
+            String resolvedHostCc = normalizeCountryCode(hostCountryCode);
+            if (resolvedHostCc == null && hostPublicIp != null && !hostPublicIp.trim().isEmpty()) {
+                resolvedHostCc = resolveCountryCodeOffline(hostPublicIp, null);
+            }
+            if (isPermittedClientOrGatewayCountry(resolvedHostCc)) {
+                session.put("hostCountryCode", resolvedHostCc);
+                session.put("hostCountryName", Geolocation.getCountryName(resolvedHostCc));
+            }
 
             db.collection(COL_P2P_SESSIONS).document(sessionId)
                     .set(session, SetOptions.merge());
@@ -441,31 +487,172 @@ public class CloudSyncManager {
      * Log threat detection incident to SOC cloud telemetry
      */
     public void logSecurityThreat(String threatType, String targetIndicator, String actionTaken, Map<String, Object> details) {
+        logSecurityThreat(threatType, targetIndicator, actionTaken, "HIGH", details);
+    }
+
+    /**
+     * Log threat detection incident to SOC cloud telemetry with explicit severity.
+     */
+    public void logSecurityThreat(String threatType, String targetIndicator, String actionTaken, String severity, Map<String, Object> details) {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
             FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-            if (db == null) return;
+            if (db == null || user == null) return;
 
-            String uid = user != null ? user.getUid() : "unauthenticated_device";
+            String uid = user.getUid();
             String eventId = "evt_" + System.currentTimeMillis() + "_" + (int)(Math.random() * 10000);
+            String safeThreat = (threatType != null && !threatType.trim().isEmpty()) ? threatType.trim() : "Security Event";
+            String safeIndicator = targetIndicator != null ? targetIndicator.trim() : "";
+            String safeSeverity = (severity != null && !severity.trim().isEmpty()) ? severity.trim().toUpperCase(Locale.US) : "HIGH";
 
             Map<String, Object> event = new HashMap<>();
             event.put("eventId", eventId);
             event.put("userId", uid);
             event.put("deviceId", getDeviceId());
-            event.put("threatType", threatType);
-            event.put("targetIndicator", targetIndicator);
-            event.put("actionTaken", actionTaken);
+            event.put("sourceDeviceId", getDeviceId());
+            event.put("threatType", safeThreat);
+            event.put("title", safeIndicator.isEmpty() ? safeThreat : (safeThreat + ": " + safeIndicator));
+            event.put("targetIndicator", safeIndicator);
+            event.put("actionTaken", actionTaken != null ? actionTaken : "Detected");
+            event.put("severity", safeSeverity);
+            event.put("sourceModel", (Build.MANUFACTURER + " " + Build.MODEL).trim());
             event.put("timestamp", FieldValue.serverTimestamp());
+            String attackerIp = normalizeIpLiteral(safeIndicator);
+            if (attackerIp != null) {
+                event.put("attackerIp", attackerIp);
+            }
+            String countryCode = resolveCountryCodeOffline(safeIndicator, details);
+            if (countryCode != null) {
+                event.put("countryCode", countryCode);
+                event.put("countryName", Geolocation.getCountryName(countryCode));
+            }
+            String targetCountry = resolveDeviceCountryCode();
+            if (isPermittedClientOrGatewayCountry(targetCountry)) {
+                event.put("targetCountryCode", targetCountry);
+                event.put("targetCountryName", Geolocation.getCountryName(targetCountry));
+            }
             if (details != null) {
+                if (details.get("description") instanceof String) {
+                    event.put("description", details.get("description"));
+                }
                 event.put("details", details);
             }
 
             db.collection(COL_SECURITY_EVENTS).document(eventId)
                     .set(event)
-                    .addOnSuccessListener(unused -> Log.i(TAG, "Security threat event logged: " + threatType))
+                    .addOnSuccessListener(unused -> Log.i(TAG, "Security threat event logged: " + safeThreat))
                     .addOnFailureListener(e -> Log.w(TAG, "Event logging failed: " + e.getMessage()));
         });
+    }
+
+    static String normalizeIpLiteral(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim();
+        if (s.isEmpty()) return null;
+        if (s.startsWith("[")) {
+            int close = s.indexOf(']');
+            if (close > 1) {
+                s = s.substring(1, close);
+            }
+        } else {
+            int firstColon = s.indexOf(':');
+            int lastColon = s.lastIndexOf(':');
+            if (firstColon > 0 && firstColon == lastColon) {
+                String maybePort = s.substring(firstColon + 1);
+                if (maybePort.matches("\\d{1,5}")) {
+                    s = s.substring(0, firstColon);
+                }
+            }
+        }
+        if (IPV4_PATTERN.matcher(s).matches()) {
+            return s;
+        }
+        if (s.contains(":") && s.matches("^[0-9a-fA-F:]+(%[a-zA-Z0-9._-]+)?$")) {
+            return s;
+        }
+        return null;
+    }
+
+    static String normalizeCountryCode(String raw) {
+        if (raw == null) return null;
+        String upper = raw.trim().toUpperCase(Locale.US);
+        if (upper.matches("^[A-Z]{2}$") && !"XX".equals(upper) && !"ZZ".equals(upper)) {
+            return upper;
+        }
+        return null;
+    }
+
+    static boolean isPermittedClientOrGatewayCountry(String code) {
+        String clean = normalizeCountryCode(code);
+        return clean != null && !GeofenceAccessPolicy.isCountryRestricted(clean);
+    }
+
+    private String resolveDeviceCountryCode() {
+        String selfIp = mLastSelfPublicIp;
+        if (selfIp != null && !selfIp.isEmpty()) {
+            String fromIp = resolveCountryCodeOffline(selfIp, null);
+            if (fromIp != null) return fromIp;
+        }
+        try {
+            TelephonyManager tm = (TelephonyManager) mContext.getSystemService(Context.TELEPHONY_SERVICE);
+            if (tm != null) {
+                String netCc = normalizeCountryCode(tm.getNetworkCountryIso());
+                if (netCc != null) return netCc;
+                String simCc = normalizeCountryCode(tm.getSimCountryIso());
+                if (simCc != null) return simCc;
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    static String extractExplicitCountryCode(Map<String, Object> details) {
+        if (details == null || details.isEmpty()) return null;
+        String[] keys = {"countryCode", "country_code", "geoCountryCode"};
+        for (String key : keys) {
+            Object v = details.get(key);
+            if (v instanceof String) {
+                String code = ((String) v).trim().toUpperCase(Locale.US);
+                if (code.matches("^[A-Z]{2}$") && !"XX".equals(code) && !"ZZ".equals(code)) {
+                    return code;
+                }
+            }
+        }
+        return null;
+    }
+
+    private synchronized String resolveCountryCodeOffline(String primaryCandidate, Map<String, Object> details) {
+        String explicit = extractExplicitCountryCode(details);
+        if (explicit != null) return explicit;
+        if (!Geolocation.isCountryDbAvailable(mContext)) return null;
+
+        List<String> candidates = new ArrayList<>();
+        if (primaryCandidate != null) candidates.add(primaryCandidate);
+        if (details != null) {
+            for (String k : new String[]{"remoteIp", "ip", "targetIp", "dstIp"}) {
+                Object val = details.get(k);
+                if (val instanceof String) candidates.add((String) val);
+            }
+        }
+        for (String candidate : candidates) {
+            String ipLiteral = normalizeIpLiteral(candidate);
+            if (ipLiteral == null) continue;
+            try {
+                if (mGeolocation == null || !mGeolocation.isCountryAvailable()) {
+                    mGeolocation = new Geolocation(mContext);
+                }
+                if (!mGeolocation.isCountryAvailable()) return null;
+                String code = mGeolocation.getCountryCode(InetAddress.getByName(ipLiteral));
+                if (code != null) {
+                    String upper = code.trim().toUpperCase(Locale.US);
+                    if (upper.matches("^[A-Z]{2}$") && !"XX".equals(upper) && !"ZZ".equals(upper)) {
+                        return upper;
+                    }
+                }
+            } catch (Exception ignored) {
+                // Offline lookup failure should never block event reporting
+            }
+        }
+        return null;
     }
 
     /**

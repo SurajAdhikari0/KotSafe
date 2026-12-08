@@ -51,6 +51,7 @@ def check_local(config, *, check_port=False):
                         else "Non-example deployment values present; ownership is not established by this check"))
     if check_port:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 listener.bind(("127.0.0.1", config.listen_port))
                 checks.append(Check("loopback_port", True, "Port currently available; allocation can change before startup"))

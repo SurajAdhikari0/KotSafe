@@ -26,7 +26,7 @@ def test_permission_revoked_between_queue_and_dispatch(env):
     op = env.store.submit(env.principal(), d["device_id"], "get_device_status", {}, "retry-key-00000001", 75, 120)
     response = env.store.poll(d["device_id"], [], ["get_device_status"])
     assert response["command"] is None
-    assert env.store.db.execute("SELECT status FROM operations WHERE id=?", (op["operation_id"],)).fetchone()[0] == "DENIED"
+    assert env.store.db.execute("SELECT status FROM operations WHERE id=?", (op["operation_id"],)).fetchone()[0] == "REJECTED"
 
 
 def test_expired_delivery_is_never_executed_and_late_result_rejected(env):

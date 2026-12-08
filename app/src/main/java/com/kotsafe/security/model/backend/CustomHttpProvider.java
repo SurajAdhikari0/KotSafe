@@ -345,6 +345,7 @@ public class CustomHttpProvider implements BackendProvider {
     private static volatile ServerSocket sRelayServerSocket;
     private static volatile boolean sRelayServerRunning = false;
     private static volatile String sRelayToken = null;
+    private static volatile String sRelaySessionId = null;
     private static volatile int sRelayPort = 0;
 
     private static android.net.wifi.WifiManager.WifiLock sClientWifiLock = null;
@@ -1510,6 +1511,8 @@ public class CustomHttpProvider implements BackendProvider {
                     ? com.kotsafe.security.CaptureService.getInstance().getApplicationContext()
                     : com.kotsafe.security.KotSafe.getInstance();
             acquireClientSpeedLocks(appCtx);
+            sRelaySessionId = "sess_" + Math.abs(pairingToken.hashCode()) + "_" + System.currentTimeMillis();
+            publishRelaySessionState(appCtx, sRelaySessionId, pairingToken, 0L, "ACTIVE");
 
             sRelayExecutor.execute(() -> {
                 while (sRelayServerRunning) {
@@ -1635,7 +1638,9 @@ public class CustomHttpProvider implements BackendProvider {
     public synchronized void stopRelayLoopback() {
         sRelayServerRunning = false;
         String oldToken = sRelayToken;
+        String oldSessionId = sRelaySessionId;
         sRelayToken = null;
+        sRelaySessionId = null;
         sRelayPort = 0;
         ServerSocket srv = sRelayServerSocket;
         sRelayServerSocket = null;
@@ -1645,20 +1650,10 @@ public class CustomHttpProvider implements BackendProvider {
             try {
                 long totalBytes = com.kotsafe.security.p2p.GatewayTelemetry.getInstance().getTotalBytes();
                 android.content.Context ctx = com.kotsafe.security.KotSafe.getInstance();
-                if (ctx != null && totalBytes > 0) {
-                    String hostUid = "";
-                    com.kotsafe.security.p2p.GatewayProfile profile = com.kotsafe.security.p2p.GatewayProfileManager.getActiveProfile(ctx);
-                    if (profile != null && profile.pairingBundle != null && !profile.pairingBundle.isEmpty()) {
-                        try {
-                            org.json.JSONObject json = new org.json.JSONObject(profile.pairingBundle);
-                            hostUid = json.optString("uid", "");
-                        } catch (Exception ignored) {}
-                    }
-                    String sessionId = "sess_" + Math.abs(oldToken.hashCode()) + "_" + System.currentTimeMillis();
-                    com.kotsafe.security.model.CloudSyncManager.getInstance(ctx).recordP2PSession(
-                            sessionId, hostUid, oldToken, totalBytes, "CLOSED"
-                    );
-                }
+                String sid = (oldSessionId != null && !oldSessionId.isEmpty())
+                        ? oldSessionId
+                        : ("sess_" + Math.abs(oldToken.hashCode()) + "_" + System.currentTimeMillis());
+                publishRelaySessionState(ctx, sid, oldToken, totalBytes, "CLOSED");
             } catch (Exception ignored) {}
             Link l = sLinks.remove(oldToken);
             if (l != null) {
@@ -1673,5 +1668,35 @@ public class CustomHttpProvider implements BackendProvider {
             e.getValue().markClosed();
         }
         sStreams.clear();
+    }
+
+    private static void publishRelaySessionState(Context ctx, String sessionId, String token, long totalBytes, String status) {
+        if (ctx == null || token == null || token.isEmpty()) return;
+        try {
+            String hostUid = "";
+            String hostCountry = null;
+            String hostExitIp = null;
+            com.kotsafe.security.p2p.GatewayProfile profile = com.kotsafe.security.p2p.GatewayProfileManager.getActiveProfile(ctx);
+            if (profile != null) {
+                if (profile.countryCode != null && !profile.countryCode.trim().isEmpty()) {
+                    hostCountry = profile.countryCode.trim();
+                }
+                if (profile.exitIp != null && !profile.exitIp.trim().isEmpty()) {
+                    hostExitIp = profile.exitIp.trim();
+                }
+                if (profile.pairingBundle != null && !profile.pairingBundle.isEmpty()) {
+                    try {
+                        org.json.JSONObject json = new org.json.JSONObject(profile.pairingBundle);
+                        hostUid = json.optString("uid", "");
+                        if (hostCountry == null && json.has("countryCode")) {
+                            hostCountry = json.optString("countryCode", null);
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
+            com.kotsafe.security.model.CloudSyncManager.getInstance(ctx).recordP2PSession(
+                    sessionId, hostUid, token, totalBytes, status, hostCountry, hostExitIp
+            );
+        } catch (Exception ignored) {}
     }
 }

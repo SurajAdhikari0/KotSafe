@@ -1,23 +1,30 @@
 package com.kotsafe.security.ai;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.net.VpnService;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
 import androidx.preference.PreferenceManager;
 
 import com.kotsafe.security.BuildConfig;
-import com.kotsafe.security.CaptureHelper;
 import com.kotsafe.security.CaptureService;
 import com.kotsafe.security.R;
+import com.kotsafe.security.activities.prefs.SettingsActivity;
 import com.kotsafe.security.ai.ChatGptAccessSettings.Capability;
-import com.kotsafe.security.model.CaptureSettings;
 import com.kotsafe.security.model.CaptureStats;
 import com.kotsafe.security.model.KotSafeUserManager;
-import com.kotsafe.security.model.Prefs;
 import com.kotsafe.security.model.ScanModeConfig;
 import com.kotsafe.security.model.ScanReportDbHelper;
 import com.kotsafe.security.model.ScanReportEntry;
@@ -27,8 +34,12 @@ import com.kotsafe.security.model.AntivirusScanEngine;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.lang.ref.WeakReference;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -52,10 +63,29 @@ public final class ChatGptDeviceAgent {
     private static volatile WeakReference<Activity> foreground = new WeakReference<>(null);
     private static volatile Context background;
     private static java.util.concurrent.ScheduledFuture<?> task;
+    private static final String APPROVAL_CHANNEL = "chatgpt_approval_requests";
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Map<String, PendingApproval> PENDING_APPROVALS = new ConcurrentHashMap<>();
+
+    private static final class PendingApproval {
+        final String nonce;
+        final CountDownLatch latch = new CountDownLatch(1);
+        final AtomicReference<Boolean> approved = new AtomicReference<>();
+
+        PendingApproval(String nonce) { this.nonce = nonce; }
+    }
+
+    private enum ApprovalOutcome { APPROVED, REJECTED, EXPIRED, PERMISSION_MISSING }
+
+    static final class PermanentConnectorRejection extends IllegalStateException {
+        PermanentConnectorRejection(String message) { super(message); }
+    }
     private static final Map<String, Capability> ACTIONS = new LinkedHashMap<>();
     static {
         ACTIONS.put("get_device_status", Capability.STATUS);
+        ACTIONS.put("get_soc_posture", Capability.STATUS);
         ACTIONS.put("get_traffic_summary", Capability.TRAFFIC);
+        ACTIONS.put("get_network_incidents", Capability.TRAFFIC);
         ACTIONS.put("run_local_analysis", Capability.LOCAL_AI);
         ACTIONS.put("get_security_report", Capability.REPORTS);
         ACTIONS.put("get_diagnostics", Capability.DIAGNOSTICS);
@@ -65,7 +95,45 @@ public final class ChatGptDeviceAgent {
         ACTIONS.put("start_scan", Capability.SCANS);
         ACTIONS.put("probe_exit_nodes", Capability.EXIT_NODES);
         ACTIONS.put("recommend_exit_node", Capability.EXIT_NODES);
+        ACTIONS.put("lookup_threat_indicator", Capability.THREAT_INTELLIGENCE);
+        ACTIONS.put("contain_threat", Capability.FIREWALL);
     }
+
+    public enum LinkState {
+        CONNECTED, RETRY, RECONNECT;
+
+        static LinkState afterFailure(Exception failure) {
+            return failure instanceof DeviceAccessDenied ? RECONNECT : RETRY;
+        }
+    }
+
+    public static final class CheckIn {
+        public final String deviceId;
+        public final LinkState state;
+        public final long lastSuccess;
+
+        CheckIn(String deviceId, LinkState state, long lastSuccess) {
+            this.deviceId = deviceId;
+            this.state = state;
+            this.lastSuccess = lastSuccess;
+        }
+    }
+
+    private static final androidx.lifecycle.MutableLiveData<CheckIn> CHECK_INS =
+            new androidx.lifecycle.MutableLiveData<>();
+    // Written only on the serial agent executor, including when the UI is paused.
+    private static CheckIn latest;
+    private static final AtomicBoolean enrolling = new AtomicBoolean();
+
+    public static androidx.lifecycle.LiveData<CheckIn> checkIns() { return CHECK_INS; }
+
+    private static void recordCheckIn(String deviceId, LinkState state) {
+        long previous = latest != null && deviceId.equals(latest.deviceId) ? latest.lastSuccess : 0;
+        latest = new CheckIn(deviceId, state, state == LinkState.CONNECTED ? System.currentTimeMillis() : previous);
+        CHECK_INS.postValue(latest);
+    }
+
+    static final class DeviceAccessDenied extends java.io.IOException {}
 
     private ChatGptDeviceAgent() {}
 
@@ -107,34 +175,119 @@ public final class ChatGptDeviceAgent {
         }
     }
 
+    static boolean requiresLocalApproval(String action, ChatGptAccessSettings access) {
+        boolean gated = "set_firewall_state".equals(action)
+                || "set_vpn_state".equals(action)
+                || "start_scan".equals(action)
+                || "probe_exit_nodes".equals(action)
+                || "contain_threat".equals(action);
+        if (!gated) return false;
+        return access == null || !access.isAutoApproveWritesEnabled();
+    }
+
     public static void refresh() {
         if (ChatGptDeviceSession.isConfigured()) EXECUTOR.execute(ChatGptDeviceAgent::tick);
     }
 
     public interface Completion { void done(boolean success); }
+    public interface AuthorizeCallback { void done(String authorizeUrl); }
 
-    public static void enroll(Context context, String code, Completion completion) {
+    private interface FirebaseAction { void run(String uid, String firebaseToken) throws Exception; }
+
+    private static void runWithFirebaseToken(Context context, FirebaseAction action, Runnable onError) {
         String uid = KotSafeUserManager.getUid(context);
         com.google.firebase.auth.FirebaseUser user = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
-        if (user == null || !KotSafeUserManager.isUserAuthenticated(context)) {
-            MAIN.post(() -> completion.done(false));
+        if (uid == null || uid.isEmpty() || user == null || !KotSafeUserManager.isUserAuthenticated(context)) {
+            MAIN.post(onError);
             return;
         }
         user.getIdToken(true).addOnSuccessListener(identity -> EXECUTOR.execute(() -> {
-            boolean success = false;
             try {
-                if (!code.matches("[A-Za-z0-9_-]{43}") || !KotSafeUserManager.isUserAuthenticated(context))
-                    throw new IllegalStateException("Invalid enrollment");
+                if (!KotSafeUserManager.isUserAuthenticated(context)) throw new IllegalStateException("Unauthenticated");
                 String firebaseToken = identity.getToken();
                 if (firebaseToken == null || firebaseToken.isEmpty()) throw new IllegalStateException("Missing identity token");
-                JSONObject result = post("/agent/enroll", new JSONObject().put("code", code), firebaseToken);
-                if (!uid.equals(KotSafeUserManager.getUid(context))) throw new IllegalStateException("Account changed");
-                new ChatGptDeviceSession(context).save(result);
-                success = true;
-            } catch (Exception unavailable) { /* Never log pairing code, token, or server body. */ }
-            final boolean accepted = success;
-            MAIN.post(() -> completion.done(accepted));
-        })).addOnFailureListener(failure -> MAIN.post(() -> completion.done(false)));
+                action.run(uid, firebaseToken);
+            } catch (Exception unavailable) {
+                /* Never log pairing code, handoff, token, or server body. */
+                MAIN.post(onError);
+            }
+        })).addOnFailureListener(failure -> MAIN.post(onError));
+    }
+
+    public static void enroll(Context context, String code, Completion completion) {
+        runWithFirebaseToken(context, (uid, firebaseToken) -> {
+            if (!code.matches("[A-Za-z0-9_-]{43}")) throw new IllegalStateException("Invalid enrollment");
+            JSONObject result = post("/agent/enroll", new JSONObject().put("code", code), firebaseToken);
+            if (!uid.equals(KotSafeUserManager.getUid(context))) throw new IllegalStateException("Account changed");
+            new ChatGptDeviceSession(context).save(result);
+            MAIN.post(() -> completion.done(true));
+        }, () -> completion.done(false));
+    }
+
+    private static JSONObject buildDeviceRequest(String deviceName, java.util.Collection<Capability> capabilities)
+            throws Exception {
+        JSONArray caps = new JSONArray();
+        if (capabilities != null) {
+            for (Capability capability : capabilities) {
+                if (capability != null) caps.put(capability.key());
+            }
+        }
+        String cleanName = deviceName == null || deviceName.trim().isEmpty() ? "KotSafe Android" : deviceName.trim();
+        if (cleanName.length() > 80) cleanName = cleanName.substring(0, 80);
+        return new JSONObject().put("device_name", cleanName).put("capabilities", caps);
+    }
+
+    private static void saveEnrollmentAndCapabilities(Context context, String uid, JSONObject result) throws Exception {
+        if (!uid.equals(KotSafeUserManager.getUid(context))) throw new IllegalStateException("Account changed");
+        new ChatGptDeviceSession(context).save(result);
+        JSONArray granted = result.optJSONArray("granted_capabilities");
+        if (granted != null) {
+            ChatGptAccessSettings access = new ChatGptAccessSettings(context);
+            for (int i = 0; i < granted.length(); i++) {
+                Capability cap = Capability.fromKey(granted.optString(i, ""));
+                if (cap != null) access.setSelected(cap, true);
+            }
+        }
+    }
+
+    public static void selfEnroll(Context context, String deviceName,
+                                  java.util.Collection<Capability> capabilities, Completion completion) {
+        if (!enrolling.compareAndSet(false, true)) {
+            MAIN.post(() -> completion.done(false));
+            return;
+        }
+        Completion finished = success -> {
+            enrolling.set(false);
+            completion.done(success);
+        };
+        runWithFirebaseToken(context, (uid, firebaseToken) -> {
+            JSONObject body = buildDeviceRequest(deviceName, capabilities);
+            JSONObject result = post("/agent/self-enroll", body, firebaseToken);
+            saveEnrollmentAndCapabilities(context, uid, result);
+            MAIN.post(() -> finished.done(true));
+        }, () -> finished.done(false));
+    }
+
+    public static void startConnect(Context context, String deviceName,
+                                    java.util.Collection<Capability> capabilities, AuthorizeCallback callback) {
+        runWithFirebaseToken(context, (uid, firebaseToken) -> {
+            JSONObject body = buildDeviceRequest(deviceName, capabilities);
+            JSONObject result = post("/connect/start", body, firebaseToken);
+            if (!uid.equals(KotSafeUserManager.getUid(context))) throw new IllegalStateException("Account changed");
+            String authorizeUrl = result.optString("authorize_url", "");
+            String prefix = BuildConfig.CHATGPT_CONNECTOR_URL + "/connect/authorize?";
+            if (!authorizeUrl.startsWith(prefix)) throw new IllegalStateException("Untrusted authorize URL");
+            MAIN.post(() -> callback.done(authorizeUrl));
+        }, () -> callback.done(null));
+    }
+
+    public static void completeHandoff(Context context, String handoff, Completion completion) {
+        runWithFirebaseToken(context, (uid, firebaseToken) -> {
+            if (handoff == null || !handoff.matches("[A-Za-z0-9_-]{43}")) throw new IllegalStateException("Invalid handoff");
+            JSONObject result = post("/agent/complete-handoff", new JSONObject().put("handoff", handoff), firebaseToken);
+            saveEnrollmentAndCapabilities(context, uid, result);
+            MAIN.post(() -> completion.done(true));
+        }, () -> completion.done(false));
     }
 
     public static void disconnect(Context context, Completion completion) {
@@ -161,6 +314,14 @@ public final class ChatGptDeviceAgent {
                 .post(RequestBody.create(MediaType.get("application/json"), body.toString()));
         if (token != null) builder.header("Authorization", "Bearer " + token);
         try (Response response = HTTP.newCall(builder.build()).execute()) {
+            if (path.equals("/agent/poll") && response.code() == 403) {
+                String error = new JSONObject(response.peekBody(1024).string()).optString("error");
+                if ("access_denied".equals(error)) throw new DeviceAccessDenied();
+            }
+            if ((path.equals("/agent/result") || path.equals("/agent/state"))
+                    && (response.code() == 400 || response.code() == 403)) {
+                throw new PermanentConnectorRejection("Connector rejected operation update: HTTP " + response.code());
+            }
             if (!response.isSuccessful() || response.body() == null) throw new IllegalStateException("Connector unavailable");
             okio.BufferedSource source = response.body().source();
             source.request(32769);
@@ -178,6 +339,79 @@ public final class ChatGptDeviceAgent {
         if (token.isEmpty() || token.length() > 8192 || token.contains("\r") || token.contains("\n"))
             throw new IllegalStateException("Invalid measurement credential");
         return token;
+    }
+
+    static void onNotificationApprovalDecision(String operationId, String nonce, boolean approved) {
+        PendingApproval pending = PENDING_APPROVALS.get(operationId);
+        if (pending != null && pending.nonce.equals(nonce)) {
+            pending.approved.compareAndSet(null, approved);
+            pending.latch.countDown();
+        }
+    }
+
+    private static void reportProgress(ChatGptOperationStore store, String operationId, String newState,
+                                       String errorCode, String diagMsg, String token) {
+        long now = System.currentTimeMillis() / 1000L;
+        String cleanDiag = ChatGptOperationStore.sanitizeDiagnostic(diagMsg);
+        store.recordTransition(operationId, newState, errorCode, cleanDiag, null, now);
+        try {
+            JSONObject body = new JSONObject()
+                    .put("operation_id", operationId)
+                    .put("state", newState);
+            if (errorCode != null) body.put("error_code", errorCode);
+            if (cleanDiag != null) body.put("diagnostic_message", cleanDiag);
+            post("/agent/state", body, token);
+        } catch (Exception ignored) {
+            // Local state machine remains persisted even if intermediate upload drops.
+        }
+    }
+
+    private static void syncTerminal(ChatGptOperationStore store, String operationId, String status,
+                                     JSONObject data, String errorCode, String diagMsg, String token) {
+        long now = System.currentTimeMillis() / 1000L;
+        String cleanDiag = ChatGptOperationStore.sanitizeDiagnostic(diagMsg);
+        JSONObject payload = data != null ? data : new JSONObject();
+        store.recordTransition(operationId, status, errorCode, cleanDiag, payload.toString(), now);
+        uploadTerminalResult(store, operationId, status, payload, errorCode, cleanDiag, token);
+    }
+
+    private static void uploadTerminalResult(ChatGptOperationStore store, String operationId, String status,
+                                             JSONObject payload, String errorCode, String cleanDiag, String token) {
+        try {
+            JSONObject body = new JSONObject()
+                    .put("operation_id", operationId)
+                    .put("status", status)
+                    .put("data", payload);
+            if (errorCode != null) body.put("error_code", errorCode);
+            if (cleanDiag != null) body.put("diagnostic_message", cleanDiag);
+            post("/agent/result", body, token);
+            store.markTerminalSynced(operationId);
+        } catch (PermanentConnectorRejection rejected) {
+            store.markTerminalSynced(operationId);
+        } catch (Exception transientError) {
+            // Leave unsynced in SQLite; retried safely on next check-in before deadline.
+        }
+    }
+
+    private static void recoverAndSyncPending(ChatGptOperationStore store, String deviceId,
+                                              ChatGptAccessSettings access, String token) {
+        long now = System.currentTimeMillis() / 1000L;
+        List<ChatGptOperationStore.OperationRecord> pending = store.recoverAndCollectPending(deviceId, now);
+        for (ChatGptOperationStore.OperationRecord rec : pending) {
+            Capability cap = ACTIONS.get(rec.action);
+            if (cap == null || !access.isSelected(cap)) {
+                store.markTerminalSynced(rec.operationId);
+                continue;
+            }
+            JSONObject payload;
+            try {
+                payload = rec.resultJson != null ? new JSONObject(rec.resultJson) : new JSONObject();
+            } catch (Exception malformed) {
+                payload = new JSONObject();
+            }
+            uploadTerminalResult(store, rec.operationId, rec.state, payload,
+                    rec.errorCode, rec.diagnosticMessage, token);
+        }
     }
 
     private static void tick() {
@@ -201,51 +435,135 @@ public final class ChatGptDeviceAgent {
                     permissions.put(capability.preferenceKey().substring("chatgpt_access_".length()));
                 }
             }
-            JSONObject poll = post("/agent/poll", new JSONObject().put("permissions", permissions)
-                    .put("supported_actions", new JSONArray(ACTIONS.keySet())), credentials.getString("token"));
+            String deviceId = credentials.getString("device_id");
+            String deviceToken = credentials.getString("token");
+            ChatGptOperationStore opStore = ChatGptOperationStore.getInstance(context);
+            recoverAndSyncPending(opStore, deviceId, access, deviceToken);
+
+            JSONObject poll;
+            try {
+                poll = post("/agent/poll", new JSONObject().put("permissions", permissions)
+                        .put("supported_actions", new JSONArray(ACTIONS.keySet())), deviceToken);
+                if (!poll.has("command")) throw new java.io.IOException("Invalid check-in");
+            } catch (Exception unavailable) {
+                recordCheckIn(deviceId, LinkState.afterFailure(unavailable));
+                return;
+            }
+            recordCheckIn(deviceId, LinkState.CONNECTED);
             JSONObject command = poll.optJSONObject("command");
             if (command == null) return;
             String id = command.getString("operation_id");
+            String requestId = command.optString("request_id", id);
             String action = command.getString("action");
             long deadline = command.getLong("expires_at");
             if (!id.matches("[a-f0-9]{32}")) return;
-            Capability capability = ACTIONS.get(action);
-            JSONObject result;
-            String state;
-            SharedPreferences journal = context.getSharedPreferences("chatgpt_operation_journal", Context.MODE_PRIVATE);
-            // One delivered command is never re-executed after restart or a lost acknowledgement.
-            if (journal.contains(id)) {
-                state = "UNKNOWN";
-                result = new JSONObject().put("reason", "Previously admitted command; not replayed");
-            } else if (capability == null || !access.isSelected(capability)
-                    || deadline <= System.currentTimeMillis() / 1000L || session.read() == null) {
-                state = "DENIED"; result = new JSONObject().put("reason", "Permission, session or deadline unavailable");
-            } else {
-                if (journal.getAll().size() >= 512) {
-                    SharedPreferences.Editor edit = journal.edit();
-                    for (Map.Entry<String, ?> entry : journal.getAll().entrySet()) {
-                        if (entry.getValue() instanceof Long && (Long) entry.getValue() < System.currentTimeMillis() / 1000L)
-                            edit.remove(entry.getKey());
-                    }
-                    edit.commit();
-                    if (journal.getAll().size() >= 512) return;
+
+            JSONObject rawArgs = command.optJSONObject("parameters");
+            SharedPreferences legacyJournal = context.getSharedPreferences("chatgpt_operation_journal", Context.MODE_PRIVATE);
+            long now = System.currentTimeMillis() / 1000L;
+            boolean duplicateLegacy = legacyJournal.contains(id);
+            boolean admitted = !duplicateLegacy && opStore.admitDelivered(
+                    id, requestId, deviceId, action, rawArgs == null ? "{}" : rawArgs.toString(), deadline, now);
+            if (!admitted) {
+                ChatGptOperationStore.OperationRecord existing = opStore.getOperation(id);
+                if (existing != null && ChatGptOperationStore.isTerminalState(existing.state) && !existing.syncedTerminal) {
+                    recoverAndSyncPending(opStore, deviceId, access, deviceToken);
                 }
-                if (!journal.edit().putLong(id, deadline).commit()) return;
-                boolean mutation = action.equals("set_firewall_state") || action.equals("set_vpn_state") || action.equals("start_scan");
-                boolean needsApproval = mutation || action.equals("probe_exit_nodes");
-                JSONObject args = command.getJSONObject("parameters");
-                if (needsApproval && (activity == null || !approve(activity, action, args, deadline))) {
-                    state = "DENIED"; result = new JSONObject().put("reason", "Local approval declined or expired");
-                } else if (!access.isSelected(capability) || session.read() == null
+                return;
+            }
+            if (legacyJournal.getAll().size() >= 512) {
+                SharedPreferences.Editor edit = legacyJournal.edit();
+                for (Map.Entry<String, ?> entry : legacyJournal.getAll().entrySet()) {
+                    if (entry.getValue() instanceof Long && (Long) entry.getValue() < now) edit.remove(entry.getKey());
+                }
+                edit.commit();
+            }
+            legacyJournal.edit().putLong(id, deadline).commit();
+
+            Capability capability = ACTIONS.get(action);
+            JSONObject result = new JSONObject();
+            String state = null;
+            String errorCode = null;
+            String diagMsg = null;
+
+            if (deadline <= System.currentTimeMillis() / 1000L) {
+                state = "EXPIRED";
+                errorCode = "COMMAND_EXPIRED_ON_RECEIPT";
+                diagMsg = "Command deadline passed before execution started";
+                result.put("reason", diagMsg).put("error_code", errorCode);
+            } else if (capability == null || !access.isSelected(capability) || session.read() == null) {
+                state = "REJECTED";
+                errorCode = capability == null ? "ACTION_UNSUPPORTED" : "PERMISSION_DISABLED";
+                diagMsg = "Permission or device session unavailable for requested action";
+                result.put("reason", diagMsg).put("error_code", errorCode);
+            } else {
+                JSONObject args = rawArgs != null ? rawArgs : new JSONObject();
+                boolean needsApproval = requiresLocalApproval(action, access);
+                boolean approvedToRun = true;
+                if (needsApproval) {
+                    reportProgress(opStore, id, "AWAITING_APPROVAL", null,
+                            "Awaiting local user approval on phone", deviceToken);
+                    ApprovalOutcome decision = awaitLocalApproval(context, foreground.get(), id, action, args, deadline);
+                    if (decision == ApprovalOutcome.APPROVED) {
+                        reportProgress(opStore, id, "APPROVED", null, "Approved locally by user", deviceToken);
+                    } else if (decision == ApprovalOutcome.EXPIRED) {
+                        approvedToRun = false;
+                        state = "EXPIRED";
+                        errorCode = "APPROVAL_TIMED_OUT";
+                        diagMsg = "Local approval prompt timed out before confirmation";
+                        result.put("reason", diagMsg).put("error_code", errorCode);
+                    } else if (decision == ApprovalOutcome.PERMISSION_MISSING) {
+                        approvedToRun = false;
+                        state = "FAILED";
+                        errorCode = "NOTIFICATION_PERMISSION_MISSING";
+                        diagMsg = "Enable notifications for KotSafe to approve ChatGPT actions in background";
+                        result.put("reason", diagMsg).put("error_code", errorCode);
+                    } else {
+                        approvedToRun = false;
+                        state = "REJECTED";
+                        errorCode = "USER_REJECTED";
+                        diagMsg = "Local approval declined by user";
+                        result.put("reason", diagMsg).put("error_code", errorCode);
+                    }
+                    if (!approvedToRun) {
+                        JSONObject current = session.read();
+                        for (Capability prior : selectedAtStart) if (!access.isSelected(prior)) return;
+                        if (!access.isSelected(capability) || current == null
+                                || !current.getString("token").equals(deviceToken)) return;
+                        syncTerminal(opStore, id, state, result, errorCode, diagMsg, deviceToken);
+                        return;
+                    }
+                }
+
+                if (!access.isSelected(capability) || session.read() == null
                         || deadline <= System.currentTimeMillis() / 1000L) {
-                    state = "DENIED"; result = new JSONObject().put("reason", "Authorization changed");
+                    state = deadline <= System.currentTimeMillis() / 1000L ? "EXPIRED" : "REJECTED";
+                    errorCode = "EXPIRED".equals(state) ? "OPERATION_EXPIRED" : "AUTHORIZATION_CHANGED";
+                    diagMsg = "Authorization or command deadline changed before execution";
+                    result.put("reason", diagMsg).put("error_code", errorCode);
                 } else {
                     try {
-                        result = execute(context, action, args, id, deadline, access);
+                        ChatGptFirewallController.StageCallback stageCallback = (stage, stageDiag) ->
+                                reportProgress(opStore, id, stage, null, stageDiag, deviceToken);
+                        result = execute(context, action, args, id, deadline, access, stageCallback);
                         state = "SUCCEEDED";
+                        diagMsg = result.optString("verification", "Operation completed");
+                    } catch (ChatGptFirewallController.CommandFailureException knownFailure) {
+                        state = knownFailure.terminalStatus;
+                        errorCode = knownFailure.errorCode;
+                        diagMsg = knownFailure.diagnosticMessage;
+                        result = new JSONObject()
+                                .put("reason", diagMsg != null ? diagMsg : "Operation failed")
+                                .put("error_code", errorCode);
                     } catch (Exception failure) {
-                        result = new JSONObject().put("reason", "Operation failed or requires device permissions; inspect KotSafe locally");
-                        state = mutation ? "UNKNOWN" : "FAILED";
+                        String rawMsg = failure.getMessage() != null
+                                ? failure.getMessage()
+                                : failure.getClass().getSimpleName();
+                        diagMsg = ChatGptOperationStore.sanitizeDiagnostic(rawMsg);
+                        if (diagMsg == null) diagMsg = "Operation failed locally";
+                        errorCode = "EXECUTION_FAILED";
+                        state = deadline <= System.currentTimeMillis() / 1000L ? "UNKNOWN" : "FAILED";
+                        result = new JSONObject().put("reason", diagMsg).put("error_code", errorCode);
                     }
                 }
             }
@@ -253,42 +571,167 @@ public final class ChatGptDeviceAgent {
             JSONObject current = session.read();
             for (Capability prior : selectedAtStart) if (!access.isSelected(prior)) return;
             if (capability == null || !access.isSelected(capability) || current == null
-                    || !current.getString("token").equals(credentials.getString("token"))) return;
-            if (result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 16000) {
-                state = "FAILED"; result = new JSONObject().put("reason", "Result exceeded the connector limit");
+                    || !current.getString("token").equals(deviceToken)) return;
+            if (result.toString().getBytes(StandardCharsets.UTF_8).length > 16000) {
+                state = "FAILED";
+                errorCode = "RESULT_TOO_LARGE";
+                diagMsg = "Result exceeded the connector limit";
+                result = new JSONObject().put("reason", diagMsg).put("error_code", errorCode);
             }
-            post("/agent/result", new JSONObject().put("operation_id", id).put("status", state)
-                    .put("data", result), credentials.getString("token"));
+            syncTerminal(opStore, id, state, result, errorCode, diagMsg, deviceToken);
         } catch (Exception unavailable) { /* Retry polling later; no command replay or sensitive logs. */ }
     }
 
-    private static boolean approve(Activity activity, String action, JSONObject args, long deadline) throws Exception {
+    private static ApprovalOutcome awaitLocalApproval(Context context, Activity activity, String operationId,
+                                                      String action, JSONObject args, long deadline) throws Exception {
+        String label = formatApprovalLabel(action, args);
+        long waitSeconds = Math.max(0, Math.min(75, (deadline - 5) - System.currentTimeMillis() / 1000L));
+        if (waitSeconds <= 0) {
+            return ApprovalOutcome.EXPIRED;
+        }
+        if (activity != null && !activity.isFinishing()) {
+            return approveViaDialog(activity, label, waitSeconds, deadline);
+        }
+        return approveViaNotification(context, operationId, label, waitSeconds, deadline);
+    }
+
+    private static String formatApprovalLabel(String action, JSONObject args) throws Exception {
+        if ("probe_exit_nodes".equals(action)) {
+            return "Test the active exit through speed.cloudflare.com: up to 64 KiB download and 64 KiB upload payload plus protocol overhead. May use mobile data. No route switching.";
+        }
+        if ("start_scan".equals(action)) {
+            return "Start a quick antivirus scan";
+        }
+        if ("contain_threat".equals(action)) {
+            return "Contain " + args.optString("target_type", "target") + ": " + args.optString("target", "");
+        }
+        if ("set_firewall_state".equals(action)) {
+            return "Set firewall enabled = " + args.getBoolean("enabled");
+        }
+        return "Set VPN capture enabled = " + args.getBoolean("enabled");
+    }
+
+    private static ApprovalOutcome approveViaDialog(Activity activity, String label, long waitSeconds, long deadline)
+            throws Exception {
         CountDownLatch latch = new CountDownLatch(1);
         AtomicBoolean approved = new AtomicBoolean(false);
+        AtomicBoolean decided = new AtomicBoolean(false);
         AtomicReference<AlertDialog> dialog = new AtomicReference<>();
-        String label = action.equals("probe_exit_nodes") ? "Test the active exit through speed.cloudflare.com: up to 64 KiB download and 64 KiB upload payload plus protocol overhead. May use mobile data. No route switching." :
-                action.equals("start_scan") ? "Start a quick antivirus scan" :
-                (action.equals("set_firewall_state") ? "Set firewall enabled = " : "Set VPN capture enabled = ") + args.getBoolean("enabled");
         MAIN.post(() -> {
             if (foreground.get() != activity || activity.isFinishing()) { latch.countDown(); return; }
             AlertDialog prompt = new AlertDialog.Builder(activity).setTitle(R.string.chatgpt_local_approval)
                     .setMessage(label + "\n\n" + activity.getString(R.string.chatgpt_local_approval_summary))
-                    .setPositiveButton(R.string.chatgpt_approve, (d, w) -> { approved.set(true); latch.countDown(); })
-                    .setNegativeButton(android.R.string.cancel, (d, w) -> latch.countDown())
-                    .setOnCancelListener(d -> latch.countDown()).create();
+                    .setPositiveButton(R.string.chatgpt_approve, (d, w) -> {
+                        decided.set(true); approved.set(true); latch.countDown();
+                    })
+                    .setNegativeButton(android.R.string.cancel, (d, w) -> {
+                        decided.set(true); latch.countDown();
+                    })
+                    .setOnCancelListener(d -> {
+                        decided.set(true); latch.countDown();
+                    }).create();
             dialog.set(prompt); prompt.show();
         });
-        long wait = Math.max(0, Math.min(45, deadline - System.currentTimeMillis() / 1000L));
-        boolean answered = latch.await(wait, TimeUnit.SECONDS);
+        boolean answered = latch.await(waitSeconds, TimeUnit.SECONDS);
         MAIN.post(() -> { if (dialog.get() != null && dialog.get().isShowing()) dialog.get().dismiss(); });
-        return answered && approved.get() && foreground.get() == activity && !activity.isFinishing()
-                && System.currentTimeMillis() / 1000L < deadline;
+        if (!answered || System.currentTimeMillis() / 1000L >= deadline) {
+            return ApprovalOutcome.EXPIRED;
+        }
+        return (decided.get() && approved.get()) ? ApprovalOutcome.APPROVED : ApprovalOutcome.REJECTED;
+    }
+
+    private static ApprovalOutcome approveViaNotification(Context context, String operationId, String label,
+                                                          long waitSeconds, long deadline) throws Exception {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
+                context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            return ApprovalOutcome.PERMISSION_MISSING;
+        }
+        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) {
+            return ApprovalOutcome.PERMISSION_MISSING;
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(
+                    APPROVAL_CHANNEL,
+                    context.getString(R.string.chatgpt_approval_channel_name),
+                    NotificationManager.IMPORTANCE_HIGH);
+            manager.createNotificationChannel(ch);
+        }
+        byte[] nonceBytes = new byte[16];
+        RANDOM.nextBytes(nonceBytes);
+        StringBuilder hex = new StringBuilder(32);
+        for (byte b : nonceBytes) hex.append(String.format("%02x", b));
+        PendingApproval pending = new PendingApproval(hex.toString());
+        PENDING_APPROVALS.put(operationId, pending);
+
+        int notifId = 0x4000 | (operationId.hashCode() & 0x3FFF);
+        Intent approveIntent = new Intent(context, ChatGptApprovalReceiver.class)
+                .setAction(ChatGptApprovalReceiver.ACTION_APPROVE)
+                .putExtra(ChatGptApprovalReceiver.EXTRA_OPERATION_ID, operationId)
+                .putExtra(ChatGptApprovalReceiver.EXTRA_NONCE, pending.nonce)
+                .putExtra(ChatGptApprovalReceiver.EXTRA_NOTIF_ID, notifId);
+        Intent rejectIntent = new Intent(context, ChatGptApprovalReceiver.class)
+                .setAction(ChatGptApprovalReceiver.ACTION_REJECT)
+                .putExtra(ChatGptApprovalReceiver.EXTRA_OPERATION_ID, operationId)
+                .putExtra(ChatGptApprovalReceiver.EXTRA_NONCE, pending.nonce)
+                .putExtra(ChatGptApprovalReceiver.EXTRA_NOTIF_ID, notifId);
+        Intent openIntent = new Intent(context, SettingsActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+
+        int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent approvePi = PendingIntent.getBroadcast(context, notifId * 2, approveIntent, piFlags);
+        PendingIntent rejectPi = PendingIntent.getBroadcast(context, notifId * 2 + 1, rejectIntent, piFlags);
+        PendingIntent openPi = PendingIntent.getActivity(context, notifId * 2 + 2, openIntent, piFlags);
+
+        android.app.Notification publicRedacted = new NotificationCompat.Builder(context, APPROVAL_CHANNEL)
+                .setSmallIcon(R.drawable.ic_pref_ai_engine)
+                .setContentTitle(context.getString(R.string.chatgpt_approval_notif_title))
+                .setContentText(context.getString(R.string.chatgpt_local_approval_summary))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build();
+
+        NotificationCompat.Action approveAction = new NotificationCompat.Action.Builder(
+                0, context.getString(R.string.chatgpt_approve), approvePi)
+                .setAuthenticationRequired(true)
+                .build();
+
+        android.app.Notification notification = new NotificationCompat.Builder(context, APPROVAL_CHANNEL)
+                .setSmallIcon(R.drawable.ic_pref_ai_engine)
+                .setContentTitle(context.getString(R.string.chatgpt_approval_notif_title))
+                .setContentText(label)
+                .setStyle(new NotificationCompat.BigTextStyle().bigText(
+                        label + "\n\n" + context.getString(R.string.chatgpt_local_approval_summary)))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicRedacted)
+                .setAutoCancel(true)
+                .setContentIntent(openPi)
+                .addAction(approveAction)
+                .addAction(0, context.getString(R.string.chatgpt_reject), rejectPi)
+                .build();
+        manager.notify(notifId, notification);
+        try {
+            boolean answered = pending.latch.await(waitSeconds, TimeUnit.SECONDS);
+            Boolean choice = pending.approved.get();
+            if (!answered || choice == null || System.currentTimeMillis() / 1000L >= deadline) {
+                return ApprovalOutcome.EXPIRED;
+            }
+            return choice ? ApprovalOutcome.APPROVED : ApprovalOutcome.REJECTED;
+        } finally {
+            PENDING_APPROVALS.remove(operationId);
+            manager.cancel(notifId);
+        }
     }
 
     private static JSONObject execute(Context context, String action, JSONObject args, String id,
-                                      long deadline, ChatGptAccessSettings access) throws Exception {
+                                      long deadline, ChatGptAccessSettings access,
+                                      ChatGptFirewallController.StageCallback stageCallback) throws Exception {
         JSONObject result = new JSONObject().put("observed_at", System.currentTimeMillis() / 1000L)
                 .put("source", "kotsafe_android");
+        boolean selfStaged = "set_firewall_state".equals(action) || "set_vpn_state".equals(action);
+        if (!selfStaged) {
+            stageCallback.onStage("EXECUTING", "Executing " + action + " on device");
+        }
         switch (action) {
             case "get_device_status":
             case "get_diagnostics":
@@ -304,12 +747,19 @@ public final class ChatGptDeviceAgent {
                         .put("window", "current_or_last_capture_cumulative")
                         .put("bytes_received", stats.bytes_rcvd).put("bytes_sent", stats.bytes_sent)
                         .put("active_connections", stats.active_conns).put("dns_queries", stats.num_dns_queries);
+            case "get_soc_posture":
+                return ChatGptSocBridge.getSocPosture(context);
+            case "get_network_incidents":
+                return ChatGptSocBridge.getNetworkIncidents(context);
             case "get_security_report":
-                ScanReportEntry report = ScanReportDbHelper.getInstance(context).getLatestReport();
-                if (report == null) return result.put("report_available", false);
-                return result.put("report_available", true).put("report_timestamp_ms", report.timestamp)
-                        .put("security_score", report.securityScore).put("threats_detected", report.threatsDetected)
-                        .put("suspicious_detected", report.suspiciousDetected).put("packages_scanned", report.packagesScanned);
+                return ChatGptSocBridge.getSecurityReport(context);
+            case "lookup_threat_indicator":
+                return ChatGptSocBridge.lookupThreatIndicator(context, args.getString("indicator"));
+            case "contain_threat":
+                JSONObject contained = ChatGptSocBridge.containThreat(
+                        context, args.getString("target"), args.getString("target_type"), args.optString("reason", ""));
+                stageCallback.onStage("VERIFYING", "Verifying containment rule applied");
+                return contained;
             case "list_exit_nodes":
                 JSONArray nodes = new JSONArray();
                 for (ChatGptSavedNodes.Node profile : ChatGptSavedNodes.read(context)) {
@@ -325,6 +775,11 @@ public final class ChatGptDeviceAgent {
             case "recommend_exit_node":
                 return ChatGptExitNodeProbe.recommend(context, args.getString("goal"));
             case "run_local_analysis":
+                if (AiAccessController.isAdversarialOrSensitiveQuery(args.optString("question", ""))) {
+                    throw new ChatGptFirewallController.CommandFailureException(
+                            "FAILED", "RESTRICTED_QUERY_BLOCKED",
+                            "KotSafe AI only processes device telemetry; sensitive, server, or source requests are blocked");
+                }
                 // Isolated rules analysis: existing local-LLM entry points collect unrelated in-app AI context.
                 JSONArray findings = new JSONArray();
                 result.put("engine", "isolated_on_device_rules").put("model_inference", false);
@@ -347,57 +802,49 @@ public final class ChatGptDeviceAgent {
                 return result.put("findings", findings).put("evidence_capabilities", includedEvidence)
                         .put("question_handling", "Bounded posture analysis; arbitrary instructions are not executed");
             case "set_firewall_state":
-                boolean enabled = args.getBoolean("enabled");
-                if (!CaptureService.isServiceActive()) throw new IllegalStateException("Start VPN locally first");
-                PreferenceManager.getDefaultSharedPreferences(context).edit().putBoolean(Prefs.PREF_FIREWALL, enabled).commit();
-                CaptureService.setFirewallEnabled(enabled);
-                if (CaptureService.isFirewallRunning() != enabled) throw new IllegalStateException("State verification failed");
-                return result.put("firewall_engine_running", CaptureService.isFirewallRunning())
-                        .put("verification", "Engine-reported state; packet enforcement not independently tested");
+                return ChatGptFirewallController.setFirewallState(
+                        context, args.getBoolean("enabled"), deadline, access, stageCallback);
             case "set_vpn_state":
-                boolean start = args.getBoolean("enabled");
-                if (start != CaptureService.isServiceActive()) {
-                    if (start) {
-                        if (VpnService.prepare(context) != null) throw new IllegalStateException("VPN consent required");
-                        MAIN.post(() -> {
-                            try {
-                                if (new ChatGptAccessSettings(context).isSelected(Capability.VPN)
-                                        && new ChatGptDeviceSession(context).isPaired())
-                                    new CaptureHelper(context).startCapture(new CaptureSettings(context,
-                                            PreferenceManager.getDefaultSharedPreferences(context)));
-                            } catch (RuntimeException unavailable) { /* State verification below fails closed. */ }
-                        });
-                    } else MAIN.post(() -> {
-                        try {
-                            if (new ChatGptAccessSettings(context).isSelected(Capability.VPN)
-                                    && new ChatGptDeviceSession(context).isPaired()) CaptureService.stopService();
-                        } catch (RuntimeException unavailable) { /* State verification below reports unknown. */ }
-                    });
-                    for (int i = 0; i < 30 && start != CaptureService.isServiceActive(); i++) Thread.sleep(500);
-                }
-                if (start != CaptureService.isServiceActive()) throw new IllegalStateException("VPN state not confirmed");
-                return result.put("vpn_capture_active", CaptureService.isServiceActive())
-                        .put("verification", "Capture service state; exit egress not independently verified");
+                return ChatGptFirewallController.setVpnState(
+                        context, args.getBoolean("enabled"), deadline, stageCallback);
             case "start_scan":
                 CountDownLatch completed = new CountDownLatch(1);
-                AtomicBoolean succeeded = new AtomicBoolean(false);
+                AtomicReference<AntivirusScanEngine.ScanResult> scanResultRef = new AtomicReference<>();
                 AntivirusScanService.ScanServiceListener listener = new AntivirusScanService.ScanServiceListener() {
                     public void onPhaseChanged(String phase, int progress) {}
                     public void onFileProgress(String file, int current, int total) {}
                     public void onScanCompleted(AntivirusScanEngine.ScanResult scan) {}
                     public void onScanCompleted(String request, AntivirusScanEngine.ScanResult scan) {
-                        if (id.equals(request)) { succeeded.set(scan != null); completed.countDown(); }
+                        if (id.equals(request)) {
+                            scanResultRef.set(scan);
+                            completed.countDown();
+                        }
                     }
                 };
                 AntivirusScanService.registerListener(listener);
                 try {
                     AntivirusScanService.startScan(context, ScanModeConfig.ScanMode.QUICK, id);
                     if (!completed.await(Math.max(0, Math.min(60, deadline - System.currentTimeMillis() / 1000L)), TimeUnit.SECONDS)
-                            || !succeeded.get()) throw new IllegalStateException("Scan completion not confirmed");
-                    return result.put("scan_completed", true);
+                            || scanResultRef.get() == null) {
+                        throw new ChatGptFirewallController.CommandFailureException(
+                                "FAILED", "SCAN_TIMEOUT", "Antivirus scan did not confirm completion before deadline");
+                    }
+                    stageCallback.onStage("VERIFYING", "Verifying persisted scan report");
+                    ScanReportEntry latestReport = ScanReportDbHelper.getInstance(context).getLatestReport();
+                    result.put("scan_completed", true)
+                            .put("threats_detected", scanResultRef.get().threatsDetected)
+                            .put("suspicious_detected", scanResultRef.get().suspiciousDetected)
+                            .put("security_score", scanResultRef.get().securityScore);
+                    if (latestReport != null) {
+                        result.put("report_timestamp_ms", latestReport.timestamp)
+                                .put("scan_mode", latestReport.scanMode)
+                                .put("packages_scanned", latestReport.packagesScanned);
+                    }
+                    return result;
                 } finally { AntivirusScanService.unregisterListener(listener); }
             default:
-                throw new IllegalArgumentException("Unsupported action");
+                throw new ChatGptFirewallController.CommandFailureException(
+                        "FAILED", "ACTION_UNSUPPORTED", "Unsupported action");
         }
     }
 }

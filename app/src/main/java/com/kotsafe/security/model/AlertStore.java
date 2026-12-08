@@ -108,7 +108,24 @@ public class AlertStore {
         try {
             com.kotsafe.security.ai.AutonomousSocAnalyst.getInstance(mContext).preTriageAlertAsync(r);
         } catch (Exception ignored) {}
+        try {
+            java.util.Map<String, Object> details = new java.util.HashMap<>();
+            if (message != null && !message.isEmpty()) details.put("description", message);
+            if (sourceApp != null && !sourceApp.isEmpty()) details.put("sourceApp", sourceApp);
+            String extractedIp = extractFirstIpv4(message != null ? message : title);
+            if (extractedIp != null) details.put("remoteIp", extractedIp);
+            String indicator = extractedIp != null ? extractedIp : (sourceApp != null && !sourceApp.isEmpty() ? sourceApp : title);
+            String sev = severity != null ? severity.name() : "MEDIUM";
+            String threatType = type != null ? type.name() : "Security Alert";
+            CloudSyncManager.getInstance(mContext).logSecurityThreat(threatType, indicator, "Alerted", sev, details);
+        } catch (Exception ignored) {}
         return r;
+    }
+
+    private static String extractFirstIpv4(String text) {
+        if (text == null || text.isEmpty()) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\b((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\b").matcher(text);
+        return m.find() ? m.group() : null;
     }
 
     /** Clears all stored alerts and persists empty state. */

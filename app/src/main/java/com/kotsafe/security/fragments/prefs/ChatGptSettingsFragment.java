@@ -12,24 +12,34 @@ import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
 import androidx.preference.SwitchPreferenceCompat;
 
+import com.kotsafe.security.CaptureService;
 import com.kotsafe.security.R;
 import com.kotsafe.security.Utils;
 import com.kotsafe.security.ai.ChatGptAccessSettings;
 import com.kotsafe.security.ai.ChatGptAccessSettings.Capability;
+import com.kotsafe.security.ai.ChatGptConnectionCardPreference;
+import com.kotsafe.security.ai.ChatGptConnectionCardPreference.CardVisualState;
 import com.kotsafe.security.ai.ChatGptDeviceAgent;
 import com.kotsafe.security.ai.ChatGptDeviceSession;
 import com.kotsafe.security.model.KotSafeUserManager;
-import com.kotsafe.security.BuildConfig;
+import com.kotsafe.security.ai.ChatGptDeviceAgent.LinkState;
 
 import java.util.EnumMap;
 import java.util.Map;
 
 /** Per-device enrollment and local consent choices for the optional MCP connector. */
 public class ChatGptSettingsFragment extends SettingsSubFragment {
+    public static final String ARG_HANDOFF = "chatgpt_handoff";
+    public static final String ARG_PAIR_ERROR = "chatgpt_pair_error";
+    public static final String MCP_GUIDE_URL = "https://github.com/SurajAdhikari0/KotSafe/blob/main/docs/CHATGPT_MCP_SETUP.md";
     private ChatGptAccessSettings settings;
+    private ChatGptConnectionCardPreference heroCard;
     private SwitchPreferenceCompat allowAll;
+    private SwitchPreferenceCompat autoApproveWrites;
     private Preference accessSummary;
     private Preference reset;
+    private boolean enrolling;
+    private boolean checking;
     private final Map<Capability, SwitchPreferenceCompat> toggles = new EnumMap<>(Capability.class);
 
     @Override
@@ -37,29 +47,46 @@ public class ChatGptSettingsFragment extends SettingsSubFragment {
         settings = new ChatGptAccessSettings(requireContext());
         setPreferencesFromResource(R.xml.pref_chatgpt, rootKey);
         toggles.clear();
+        heroCard = findPreference("chatgpt_hero_card");
         allowAll = findPreference("chatgpt_allow_all");
+        autoApproveWrites = findPreference("chatgpt_auto_approve_writes");
         accessSummary = findPreference("chatgpt_access_summary");
         reset = findPreference("chatgpt_reset_access");
 
-        Preference connect = findPreference("chatgpt_connect");
-        connect.setOnPreferenceClickListener(preference -> {
-            showSetup();
-            return true;
-        });
-        Preference disconnect = findPreference("chatgpt_disconnect");
-        disconnect.setOnPreferenceClickListener(preference -> {
-            new AlertDialog.Builder(requireContext()).setTitle(R.string.chatgpt_disconnect_title)
-                    .setMessage(R.string.chatgpt_disconnect_confirm)
-                    .setPositiveButton(R.string.chatgpt_disconnect_title, (dialog, which) ->
-                            ChatGptDeviceAgent.disconnect(requireContext().getApplicationContext(), revoked -> {
-                                if (!isAdded()) return;
-                                render();
-                                Toast.makeText(requireContext(), revoked ? R.string.chatgpt_disconnected : R.string.chatgpt_local_disconnected,
-                                        Toast.LENGTH_LONG).show();
-                            }))
-                    .setNegativeButton(android.R.string.cancel, null).show();
-            return true;
-        });
+        if (heroCard != null) {
+            heroCard.setActionsListener(new ChatGptConnectionCardPreference.ActionsListener() {
+                @Override public void onPrimaryActionClicked() {
+                    ChatGptDeviceSession session = new ChatGptDeviceSession(requireContext());
+                    if (session.isPaired() && linkState(session, session.enrolledId()) == LinkState.CONNECTED) {
+                        showSetup();
+                    } else {
+                        requireBetaConsent(ChatGptSettingsFragment.this::showSetup);
+                    }
+                }
+                @Override public void onRefreshClicked() {
+                    if (!new ChatGptDeviceSession(requireContext()).isPaired()) return;
+                    checking = true;
+                    render();
+                    ChatGptDeviceAgent.refresh();
+                }
+                @Override public void onPairCodeClicked() {
+                    if (!ChatGptDeviceSession.isConfigured()) { showSetup(); return; }
+                    if (!KotSafeUserManager.isUserAuthenticated(requireContext())) {
+                        KotSafeUserManager.redirectToLoginWithNotice(requireActivity(), getString(R.string.chatgpt_connect_title));
+                        return;
+                    }
+                    requireBetaConsent(ChatGptSettingsFragment.this::showManualPairingDialog);
+                }
+                @Override public void onDisconnectClicked() { confirmDisconnect(); }
+            });
+        }
+        Preference guidePref = findPreference("chatgpt_mcp_guide");
+        if (guidePref != null) {
+            guidePref.setOnPreferenceClickListener(preference -> {
+                openMcpGuide();
+                return true;
+            });
+        }
 
         addToggle("chatgpt_view_access", Capability.STATUS, R.string.chatgpt_status_title, R.string.chatgpt_status_summary);
         addToggle("chatgpt_view_access", Capability.TRAFFIC, R.string.chatgpt_traffic_title, R.string.chatgpt_traffic_summary);
@@ -86,12 +113,34 @@ public class ChatGptSettingsFragment extends SettingsSubFragment {
                         .setMessage(R.string.chatgpt_allow_all_message)
                         .setPositiveButton(R.string.chatgpt_select_all, (dialog, which) -> {
                             settings.setAllSelected(true);
+                            ChatGptDeviceAgent.refresh();
                             render();
                         })
                         .setNegativeButton(android.R.string.cancel, null)
                         .show();
             } else {
                 settings.setAllSelected(false);
+                ChatGptDeviceAgent.refresh();
+                render();
+            }
+            return false;
+        });
+
+        autoApproveWrites.setOnPreferenceChangeListener((preference, value) -> {
+            if ((Boolean) value) {
+                new AlertDialog.Builder(requireContext())
+                        .setTitle(R.string.chatgpt_auto_approve_writes_title)
+                        .setMessage(R.string.chatgpt_auto_approve_writes_message)
+                        .setPositiveButton(R.string.chatgpt_auto_approve_writes_confirm, (dialog, which) -> {
+                            settings.setAutoApproveWritesEnabled(true);
+                            ChatGptDeviceAgent.refresh();
+                            render();
+                        })
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show();
+            } else {
+                settings.setAutoApproveWritesEnabled(false);
+                ChatGptDeviceAgent.refresh();
                 render();
             }
             return false;
@@ -103,6 +152,7 @@ public class ChatGptSettingsFragment extends SettingsSubFragment {
                     .setMessage(R.string.chatgpt_reset_message)
                     .setPositiveButton(R.string.chatgpt_reset_title, (dialog, which) -> {
                         settings.setAllSelected(false);
+                        ChatGptDeviceAgent.refresh();
                         render();
                     })
                     .setNegativeButton(android.R.string.cancel, null)
@@ -110,6 +160,25 @@ public class ChatGptSettingsFragment extends SettingsSubFragment {
             return true;
         });
         render();
+        ChatGptDeviceAgent.checkIns().observe(this, check -> {
+            checking = false;
+            if (isAdded()) render();
+        });
+        consumeDeepLinkArguments();
+    }
+
+    private void consumeDeepLinkArguments() {
+        Bundle args = getArguments();
+        if (args == null) return;
+        String handoff = args.getString(ARG_HANDOFF);
+        String pairError = args.getString(ARG_PAIR_ERROR);
+        args.remove(ARG_HANDOFF);
+        args.remove(ARG_PAIR_ERROR);
+        if (handoff != null && handoff.matches("[A-Za-z0-9_-]{43}")) {
+            completeHandoff(handoff);
+        } else if (pairError != null) {
+            Toast.makeText(requireContext(), R.string.chatgpt_pair_failed, Toast.LENGTH_LONG).show();
+        }
     }
 
     private void addToggle(String categoryKey, Capability capability, int title, int summary) {
@@ -123,6 +192,7 @@ public class ChatGptSettingsFragment extends SettingsSubFragment {
         toggle.setPersistent(false);
         toggle.setOnPreferenceChangeListener((preference, value) -> {
             settings.setSelected(capability, (Boolean) value);
+            ChatGptDeviceAgent.refresh();
             render();
             return false;
         });
@@ -133,14 +203,51 @@ public class ChatGptSettingsFragment extends SettingsSubFragment {
     @Override
     public void onResume() {
         super.onResume();
-        render();
         ChatGptDeviceAgent.resume(requireActivity());
+        checking = new ChatGptDeviceSession(requireContext()).isPaired();
+        render();
+        if (checking) ChatGptDeviceAgent.refresh();
     }
 
     @Override
     public void onPause() {
         ChatGptDeviceAgent.pause(requireActivity());
         super.onPause();
+    }
+
+    private void requireBetaConsent(Runnable onAccepted) {
+        android.content.Context ctx = requireContext();
+        int pad = Math.round(20 * getResources().getDisplayMetrics().density);
+        android.widget.LinearLayout container = new android.widget.LinearLayout(ctx);
+        container.setOrientation(android.widget.LinearLayout.VERTICAL);
+        container.setPadding(pad, Math.round(8 * getResources().getDisplayMetrics().density), pad, 0);
+
+        android.widget.CheckBox consentBox = new android.widget.CheckBox(ctx);
+        consentBox.setText(R.string.chatgpt_beta_consent_checkbox);
+        container.addView(consentBox);
+
+        AlertDialog dialog = new AlertDialog.Builder(ctx)
+                .setTitle(R.string.chatgpt_beta_consent_title)
+                .setMessage(R.string.chatgpt_beta_consent_message)
+                .setView(container)
+                .setPositiveButton(R.string.chatgpt_beta_consent_continue, (d, w) -> onAccepted.run())
+                .setNeutralButton(R.string.chatgpt_mcp_guide_btn, (d, w) -> openMcpGuide())
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        dialog.setOnShowListener(d -> {
+            android.widget.Button okBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            if (okBtn != null) {
+                okBtn.setEnabled(false);
+                consentBox.setOnCheckedChangeListener((buttonView, isChecked) -> okBtn.setEnabled(isChecked));
+            }
+        });
+        dialog.show();
+    }
+
+    private void openMcpGuide() {
+        try {
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(MCP_GUIDE_URL)));
+        } catch (Exception ignored) {}
     }
 
     private void showSetup() {
@@ -151,17 +258,76 @@ public class ChatGptSettingsFragment extends SettingsSubFragment {
                     .setNegativeButton(android.R.string.cancel, null).show();
             return;
         }
-        if (new ChatGptDeviceSession(requireContext()).isPaired()) {
-            new AlertDialog.Builder(requireContext()).setTitle(R.string.chatgpt_connect_title)
-                    .setMessage(getString(R.string.chatgpt_link_instructions, BuildConfig.CHATGPT_CONNECTOR_URL + "/mcp"))
-                    .setPositiveButton(R.string.chatgpt_open, (dialog, which) -> openChatGpt())
-                    .setNegativeButton(android.R.string.cancel, null).show();
+        ChatGptDeviceSession session = new ChatGptDeviceSession(requireContext());
+        String deviceId = session.enrolledId();
+        if (deviceId != null) {
+            LinkState state = linkState(session, deviceId);
+            if (state == LinkState.RECONNECT) {
+                selfPair(true);
+            } else if (state == LinkState.CONNECTED) {
+                openChatGpt();
+            } else {
+                checking = true;
+                render();
+                ChatGptDeviceAgent.refresh();
+            }
             return;
         }
         if (!KotSafeUserManager.isUserAuthenticated(requireContext())) {
             KotSafeUserManager.redirectToLoginWithNotice(requireActivity(), getString(R.string.chatgpt_connect_title));
             return;
         }
+        new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.chatgpt_connect_title)
+                .setMessage(R.string.chatgpt_connect_auto_message)
+                .setPositiveButton(R.string.chatgpt_connect_allow_all, (dialog, which) -> selfPair(false))
+                .setNeutralButton(R.string.chatgpt_enter_code_fallback, (dialog, which) -> showManualPairingDialog())
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void selfPair(boolean reconnect) {
+        if (enrolling) return;
+        enrolling = true;
+        render();
+        java.util.EnumSet<Capability> capabilities = java.util.EnumSet.allOf(Capability.class);
+        if (reconnect) capabilities.removeIf(cap -> !settings.isSelected(cap));
+        Toast.makeText(requireContext(), R.string.chatgpt_finishing_pair, Toast.LENGTH_SHORT).show();
+        String deviceName = android.os.Build.MODEL != null && !android.os.Build.MODEL.trim().isEmpty()
+                ? android.os.Build.MODEL.trim() : "KotSafe Android";
+        ChatGptDeviceAgent.selfEnroll(requireContext().getApplicationContext(), deviceName,
+                capabilities, success -> {
+                    enrolling = false;
+                    if (!isAdded()) return;
+                    render();
+                    if (success) {
+                        ChatGptDeviceAgent.resume(requireActivity());
+                        ChatGptDeviceAgent.refresh();
+                        checking = true;
+                        render();
+                    } else {
+                        Toast.makeText(requireContext(), R.string.chatgpt_pair_failed, Toast.LENGTH_LONG).show();
+                    }
+                });
+    }
+
+    private void completeHandoff(String handoff) {
+        Toast.makeText(requireContext(), R.string.chatgpt_finishing_pair, Toast.LENGTH_SHORT).show();
+        ChatGptDeviceAgent.completeHandoff(requireContext().getApplicationContext(), handoff, success -> {
+            if (!isAdded()) return;
+            render();
+            if (success) {
+                ChatGptDeviceAgent.resume(requireActivity());
+                ChatGptDeviceAgent.refresh();
+                checking = true;
+                render();
+            } else {
+                Toast.makeText(requireContext(), R.string.chatgpt_pair_failed, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void showManualPairingDialog() {
         EditText input = new EditText(requireContext());
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         input.setSingleLine(true);
@@ -181,8 +347,17 @@ public class ChatGptSettingsFragment extends SettingsSubFragment {
         prompt.show();
     }
 
+    public static Intent createChatGptLaunchIntent(android.content.Context context) {
+        Intent appIntent = context.getPackageManager().getLaunchIntentForPackage("com.openai.chatgpt");
+        if (appIntent != null) {
+            appIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            return appIntent;
+        }
+        return new Intent(Intent.ACTION_VIEW, Uri.parse("https://chatgpt.com"));
+    }
+
     private void openChatGpt() {
-        Utils.startActivity(requireContext(), new Intent(Intent.ACTION_VIEW, Uri.parse("https://chatgpt.com/plugins")));
+        Utils.startActivity(requireContext(), createChatGptLaunchIntent(requireContext()));
     }
 
     private void enrollDevice(String code) {
@@ -197,20 +372,130 @@ public class ChatGptSettingsFragment extends SettingsSubFragment {
 
     private void render() {
         if (settings == null || allowAll == null) return;
+        allowAll.setEnabled(!enrolling);
+        if (autoApproveWrites != null) {
+            autoApproveWrites.setEnabled(!enrolling);
+            autoApproveWrites.setChecked(settings.isAutoApproveWritesEnabled());
+        }
         for (Map.Entry<Capability, SwitchPreferenceCompat> entry : toggles.entrySet()) {
+            entry.getValue().setEnabled(!enrolling);
             entry.getValue().setChecked(settings.isSelected(entry.getKey()));
         }
         int selected = settings.selectedCount();
         allowAll.setChecked(settings.areAllSelected());
         accessSummary.setSummary(getString(R.string.chatgpt_selection_summary,
                 selected, Capability.values().length));
-        reset.setEnabled(selected > 0);
-        boolean paired = new ChatGptDeviceSession(requireContext()).isPaired();
-        Preference status = findPreference("chatgpt_connection_status");
-        status.setTitle(paired ? R.string.chatgpt_paired : R.string.chatgpt_not_connected);
-        status.setSummary(!ChatGptDeviceSession.isConfigured() ? R.string.chatgpt_pending_summary :
-                paired ? R.string.chatgpt_paired_summary : R.string.chatgpt_ready_summary);
-        findPreference("chatgpt_disconnect").setEnabled(paired);
-        ChatGptDeviceAgent.refresh();
+        reset.setEnabled(!enrolling && (selected > 0 || settings.isAutoApproveWritesEnabled()));
+        ChatGptDeviceSession session = new ChatGptDeviceSession(requireContext());
+        String id = session.enrolledId();
+        LinkState state = id == null ? null : linkState(session, id);
+        if (heroCard == null) return;
+
+        int totalCaps = Capability.values().length;
+        String permsMetric = selected + "/" + totalCaps;
+        boolean autoWrites = settings.isAutoApproveWritesEnabled();
+        String writeMetric = getString(autoWrites ? R.string.chatgpt_metric_write_auto : R.string.chatgpt_metric_write_ask);
+        boolean fwOn = CaptureService.isFirewallRunning();
+        String fwMetric = getString(fwOn ? R.string.chatgpt_metric_fw_on : R.string.chatgpt_metric_fw_off);
+        String deviceModel = android.os.Build.MODEL != null && !android.os.Build.MODEL.trim().isEmpty()
+                ? android.os.Build.MODEL.trim() : "KotSafe Android";
+
+        CardVisualState visualState;
+        String badge;
+        String titleText;
+        String subtitleText;
+        String primaryText;
+        boolean primaryEnabled;
+        boolean showProgress = false;
+
+        if (!ChatGptDeviceSession.isConfigured() && id == null) {
+            visualState = CardVisualState.UNCONFIGURED;
+            badge = getString(R.string.chatgpt_badge_unavailable);
+            titleText = getString(R.string.chatgpt_not_connected);
+            subtitleText = getString(R.string.chatgpt_pending_summary);
+            primaryText = getString(R.string.chatgpt_open);
+            primaryEnabled = !enrolling;
+        } else if (enrolling || (id != null && state == null)) {
+            visualState = CardVisualState.CHECKING;
+            badge = getString(R.string.chatgpt_badge_checking);
+            titleText = getString(R.string.chatgpt_checking);
+            subtitleText = getString(R.string.chatgpt_verifying);
+            primaryText = getString(R.string.chatgpt_checking);
+            primaryEnabled = false;
+            showProgress = true;
+        } else if (state == LinkState.CONNECTED) {
+            long time = ChatGptDeviceAgent.checkIns().getValue().lastSuccess;
+            String formattedTime = java.text.DateFormat.getDateTimeInstance(
+                    java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(new java.util.Date(time));
+            visualState = CardVisualState.CONNECTED;
+            badge = getString(R.string.chatgpt_badge_connected);
+            titleText = getString(R.string.chatgpt_hero_connected_title);
+            subtitleText = getString(R.string.chatgpt_hero_connected_desc, deviceModel, formattedTime);
+            primaryText = getString(R.string.chatgpt_open);
+            primaryEnabled = true;
+        } else if (state == LinkState.RECONNECT) {
+            visualState = CardVisualState.RECONNECT;
+            badge = getString(R.string.chatgpt_badge_reconnect);
+            titleText = getString(R.string.chatgpt_link_inactive);
+            subtitleText = getString(R.string.chatgpt_reconnect_summary);
+            primaryText = getString(R.string.chatgpt_reconnect);
+            primaryEnabled = true;
+        } else if (state == LinkState.RETRY) {
+            visualState = CardVisualState.RETRY;
+            badge = getString(R.string.chatgpt_badge_retry);
+            titleText = getString(R.string.chatgpt_check_failed);
+            subtitleText = getString(R.string.chatgpt_retry_summary);
+            primaryText = getString(R.string.chatgpt_retry);
+            primaryEnabled = true;
+        } else {
+            visualState = CardVisualState.DISCONNECTED;
+            badge = getString(R.string.chatgpt_badge_ready);
+            titleText = getString(R.string.chatgpt_connect_title);
+            subtitleText = getString(R.string.chatgpt_hero_disconnected_desc);
+            primaryText = getString(R.string.chatgpt_connect_title);
+            primaryEnabled = !enrolling;
+        }
+
+        heroCard.bindState(
+                visualState,
+                badge,
+                titleText,
+                subtitleText,
+                primaryText,
+                primaryEnabled,
+                showProgress,
+                id != null,
+                permsMetric,
+                writeMetric,
+                autoWrites,
+                fwMetric,
+                fwOn,
+                !enrolling && id != null);
+    }
+
+    private void confirmDisconnect() {
+        new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.chatgpt_disconnect_title)
+                .setMessage(R.string.chatgpt_disconnect_confirm)
+                .setPositiveButton(R.string.chatgpt_disconnect_title, (dialog, which) ->
+                        ChatGptDeviceAgent.disconnect(requireContext().getApplicationContext(), revoked -> {
+                            if (!isAdded()) return;
+                            render();
+                            Toast.makeText(requireContext(),
+                                    revoked ? R.string.chatgpt_disconnected : R.string.chatgpt_local_disconnected,
+                                    Toast.LENGTH_LONG).show();
+                        }))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private LinkState linkState(ChatGptDeviceSession session, String id) {
+        if (!session.isPaired()) return LinkState.RECONNECT;
+        if (checking) return null;
+        ChatGptDeviceAgent.CheckIn check = ChatGptDeviceAgent.checkIns().getValue();
+        if (check == null || !id.equals(check.deviceId)) return null;
+        if (check.state == LinkState.CONNECTED && System.currentTimeMillis() - check.lastSuccess > 75000)
+            return LinkState.RETRY;
+        return check.state;
     }
 }

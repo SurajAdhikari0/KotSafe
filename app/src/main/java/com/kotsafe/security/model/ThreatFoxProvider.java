@@ -56,9 +56,11 @@ public class ThreatFoxProvider implements ThreatIntelProvider {
 
     @Override
     public boolean isAvailable() {
-        boolean enabled = PreferenceManager.getDefaultSharedPreferences(mContext)
-                .getBoolean(PREF_THREATFOX_ENABLED, true);
-        return enabled && System.currentTimeMillis() > sCircuitBreakerUntil;
+        android.content.SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(mContext);
+        boolean enabled = prefs.getBoolean(PREF_THREATFOX_ENABLED, true);
+        String key = prefs.getString(PREF_THREATFOX_KEY, "");
+        return enabled && key != null && !key.trim().isEmpty()
+                && System.currentTimeMillis() > sCircuitBreakerUntil;
     }
 
     // ─── Query IOC (IP / Domain / URL) ────────────────────────────────────────

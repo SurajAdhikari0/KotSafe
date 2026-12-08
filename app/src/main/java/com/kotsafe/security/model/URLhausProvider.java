@@ -56,9 +56,11 @@ public class URLhausProvider implements ThreatIntelProvider {
 
     @Override
     public boolean isAvailable() {
-        boolean enabled = PreferenceManager.getDefaultSharedPreferences(mContext)
-                .getBoolean(PREF_URLHAUS_ENABLED, true);
-        return enabled && System.currentTimeMillis() > sCircuitBreakerUntil;
+        android.content.SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(mContext);
+        boolean enabled = prefs.getBoolean(PREF_URLHAUS_ENABLED, true);
+        String key = prefs.getString(PREF_URLHAUS_KEY, "");
+        return enabled && key != null && !key.trim().isEmpty()
+                && System.currentTimeMillis() > sCircuitBreakerUntil;
     }
 
     // ─── Query URL ────────────────────────────────────────────────────────────

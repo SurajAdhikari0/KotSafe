@@ -1005,3 +1005,59 @@ b1412329 docs(ai-collab): record Public Threat Intel rebrand and declutter
 ## 2026-12-03 21:40 IST | Codex | T040 Oracle pilot verification
 
 Packaged-wheel tests pass on Oracle Python 3.12.3 (92), clean local Python tests pass (92), Android Standard and FullPower ChatGpt tests (14 each) and APK builds pass. Fixed loopback conflict and dependency issues; added preflight/retention/runbook and offline hash-verified package. No live auth provider or MCP hostname configured; no attached Android device or persistent deployment. See CURRENT_STATE and services/chatgpt-mcp/deploy/ORACLE_PILOT.md.
+
+## 2026-12-06 23:04 IST | Antigravity | Task completed: T041
+
+Live VPS deployment + OAuth PKCE /connect flow + kotsafe://chatgpt-pair Android deep link verified (94/94 pytest local+VPS, ChatGpt* Gradle tests + APK install on SM_S931B)
+
+## 2026-12-06 23:20 IST | Antigravity | Task completed: T042
+
+Option B live on mcp.kotsafe.com + SM_S931B: 95/95 pytest local & VPS, 9/9 kotsafe-mcp-check --online pass, Android ChatGpt* tests & APK build/install verified
+
+## 2026-12-07 12:38 IST | Codex | T043 connection recovery implemented locally
+
+Two Java checks and 94 server tests passed. APK build, install, and live Galaxy S25 status verification pending in a socket-enabled environment.
+
+## 2026-12-07 14:13 IST | Antigravity | Task completed: T044
+
+Added Give full write actions to ChatGPT toggle + updated consent text + read-only MCP tool hints (96/96 pytest local+VPS, 19/19 Android ChatGpt* tests, APK installed on SM_S931B)
+
+## 2026-12-07 15:09 IST | Antigravity | Task completed: T045
+
+Shipped Mobile SOC Analyst telemetry, IOC lookup, and guarded containment across Android ChatGptSocBridge and VPS MCP server (97 pytest passed locally & VPS, 22 Android ChatGpt unit tests passed, APK installed on SM_S931B with all 15 supported actions live)
+
+## 2026-12-07 15:38 IST | Antigravity | Task completed: T046
+
+Repaired remote firewall activation & state verification, persistent operation state machine + transition log on VPS & Android SQLite, background local approval notifications, and scan report persistence (101 pytest passed local & VPS, 39 Android unit tests passed, APK installed & checked in on SM_S931B)
+
+## 2026-12-07 15:52 IST | Antigravity | Task completed: T047
+
+Added server-verified admin role (KOTSAFE_ADMIN_UIDS / owners.is_admin / kotsafe-mcp-admin set-admin), device-telemetry-only + sensitive/dev-prompt filtering across MCP & Android, and scrubbed diagnostics (103 pytest passed locally & VPS, 29 Android ChatGpt unit tests passed, APK installed & checked in on SM_S931B)
+
+## 2026-12-07 16:01 IST | Antigravity | Task completed: T048
+
+Redesigned Connect with ChatGPT into Day/Night adaptive hero card with live stats strip, Open ChatGPT, Check now, and prominent Disconnect with ChatGPT experience (31 Android ChatGpt unit tests passed, APK installed cleanly on SM_S931B)
+
+## 2026-12-07 19:29 IST | Antigravity | Task completed: T049
+
+Implemented OAuth CSP nonce + Firebase SRI, per-IP rate limits & duplicate header checks, active DCR client eviction protection, header deduplication, and lockscreen-private/auth-required Android approvals (105 pytest local & VPS, 31 Android ChatGpt tests passed, APK installed on SM_S931B)
+
+## 2026-12-07 19:49 IST | Antigravity | Task completed: T050
+
+Key-gated direct ThreatFox/URLhaus/MalwareBazaar queries & feed syncs; 55 Android tests passed; APK installed on SM_S931B
+
+## 2026-12-07 20:08 IST | Antigravity | Task completed: T051
+
+Upgraded Threat Map UI/engine in kotsafe-site + Android offline IP countryCode enrichment; 20 web tests & 11 Android tests passed; APK installed on SM_S931B
+
+## 2026-12-07 20:44 IST | Antigravity | Task completed: T052
+
+Wired Android real incident telemetry + honest ungeotagged activity feed on Threat Map; 20 web & 12 Android tests passed; APK installed on SM_S931B; pushed kotsafe-site 9ccea8f
+
+## 2026-12-07 21:21 IST | Antigravity | Task completed: T053
+
+Global Client<->ExitNode P2P tunnels, Attacker C2->TargetDevice attack paths, and PK/BD/CN/AF geofence guards live on Hostinger f98f8fd and installed on SM_S931B; 21 web & 13 Android tests passed
+
+## 2026-12-08 08:31 IST | Antigravity | Task completed: T054
+
+Added public MCP setup guide, in-app GitHub link, mandatory Beta consent checkbox, and built signed standardRelease & fullPowerRelease APKs; 44 Android tests passed

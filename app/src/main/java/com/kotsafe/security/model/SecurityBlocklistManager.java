@@ -1058,10 +1058,27 @@ public class SecurityBlocklistManager {
                 CloudSyncManager sync = CloudSyncManager.getInstance(mContext);
                 if (sync != null) {
                     sync.syncFirewallRule(clean, "IP_BLOCK", "DROP", reason);
+                    if (isIncidentTelemetrySource(source)) {
+                        java.util.Map<String, Object> meta = new java.util.HashMap<>();
+                        meta.put("source", source);
+                        meta.put("description", reason != null ? reason : "Blocked malicious IP");
+                        sync.logSecurityThreat("Firewall IP Block", clean, "DROP", "HIGH", meta);
+                    }
                 }
             } catch (Exception ignored) {}
         }
         return id;
+    }
+
+    static boolean isIncidentTelemetrySource(String source) {
+        if (source == null || source.trim().isEmpty()) return false;
+        String s = source.trim();
+        return !s.startsWith("Mesh:")
+                && !"KotSafe Cloud".equalsIgnoreCase(s)
+                && !"URLhaus Feed".equalsIgnoreCase(s)
+                && !"ThreatFox Feed".equalsIgnoreCase(s)
+                && !"MalwareBazaar Feed".equalsIgnoreCase(s)
+                && !"Blocklist".equalsIgnoreCase(s);
     }
 
     static boolean isExplicitEvidenceSource(String source) {
@@ -1093,6 +1110,12 @@ public class SecurityBlocklistManager {
                 CloudSyncManager sync = CloudSyncManager.getInstance(mContext);
                 if (sync != null) {
                     sync.syncFirewallRule(clean, "DOMAIN_BLOCK", "DROP", reason);
+                    if (isIncidentTelemetrySource(source)) {
+                        java.util.Map<String, Object> meta = new java.util.HashMap<>();
+                        meta.put("source", source);
+                        meta.put("description", reason != null ? reason : "Blocked malicious domain");
+                        sync.logSecurityThreat("Firewall Domain Block", clean, "DROP", "HIGH", meta);
+                    }
                 }
             } catch (Exception ignored) {}
         }

@@ -16,6 +16,125 @@
 
 <!-- LOG START: newest entries go directly below this line -->
 
+### 2026-12-08 08:30 | Antigravity
+- **My prompt:** Add public MCP setup instructions, link them in Connect with ChatGPT, require a Beta consent checkbox before connecting, and build signed release APKs (`T054`).
+- **Plan:** Add `docs/CHATGPT_MCP_SETUP.md`, wire `chatgpt_mcp_guide` preference + `requireBetaConsent` checkbox dialog in `ChatGptSettingsFragment`, run unit tests, and assemble `standardRelease` + `fullPowerRelease` APKs.
+- **Changes:** Added `docs/CHATGPT_MCP_SETUP.md`; updated `app/src/main/res/xml/pref_chatgpt.xml`, `app/src/main/res/values/strings_chatgpt.xml`, `app/src/main/java/com/kotsafe/security/fragments/prefs/ChatGptSettingsFragment.java`.
+- **Result:** Android unit tests **44 passed** (`0` failed/errors/skipped); `:app:assembleStandardRelease` & `:app:assembleFullPowerRelease` **BUILD SUCCESSFUL in 11m 53s**; `git diff --check` clean.
+- **Stopped at:** Signed release APKs built locally; `docs/CHATGPT_MCP_SETUP.md` ready to push to `SurajAdhikari0/KotSafe` (`origin/main`) and APKs ready to upload to `kotsafe.com/downloads/`.
+- **Next:** Commit & push `KotSafe` to GitHub so `https://github.com/SurajAdhikari0/KotSafe/blob/main/docs/CHATGPT_MCP_SETUP.md` is live, and upload release APKs to Hostinger `downloads/` if ready to publish.
+
+### 2026-12-07 21:20 | Antigravity
+- **My prompt:** Connect global Client ⇄ Exit Node P2P tunnels and Attacker C2 IP → Target Device attack paths across all countries while enforcing `PK`/`BD`/`CN`/`AF` geofence exclusions (`T053`).
+- **Plan:** Record verified `clientCountryCode`/`hostCountryCode` on `ACTIVE`/`CLOSED` `p2p_sessions` and `targetCountryCode`/`attackerIp` on `security_events` + `devices` in Android (`CloudSyncManager`, `CustomHttpProvider`); expand `aggregateThreatMap` in `dashboard-core.js` / `dashboard.js` / `dashboard.html` / `dashboard.css` for global Client, Exit Node, Attack Path, and P2P Tunnel mapping + `RESTRICTED_COUNTRIES` filtering; test Android + Web, deploy APK to `SM_S931B`, push `kotsafe-site`, and sync Hostinger.
+- **Changes:** Updated `app/src/main/java/com/kotsafe/security/model/CloudSyncManager.java`, `model/backend/CustomHttpProvider.java`, `app/src/test/java/com/kotsafe/security/model/CloudSyncGeoEnrichmentTest.java`; updated `/home/kali/Documents/kotsafe-website/kotsafe-site/dashboard.html`, `assets/dashboard.css`, `assets/dashboard-core.js`, `assets/dashboard.js`, `tests/dashboard.test.cjs` (`kotsafe-site` `f98f8fd`).
+- **Result:** Web `node --test` **21 passed, 0 failed** (`dashboard.test.cjs` 10 + `threat-intel.test.cjs` 11); pushed `kotsafe-site` **`f98f8fd`** to `origin/main`; Android `testFullPowerDebugUnitTest` **13 passed** (`0` failed/errors/skipped) + `assembleFullPowerDebug` **BUILD SUCCESSFUL in 21s**; APK installed onto `SM_S931B` (`Success`); `git diff --check` clean.
+- **Stopped at:** Deployed APK to `SM_S931B`, synced `kotsafe-site` **`f98f8fd`** live on Hostinger (`HOST_HEAD=f98f8fd`), restored `backend/.env` (`1772` bytes, `chmod 600`), ran `php backend/artisan optimize:clear`, and verified live `HTTP 200` on `/dashboard` (`?v=20261207c`), `/assets/dashboard*.js`, `/api/v1/threat-intel/coverage`, and `/api/captcha/challenge`.
+- **Next:** Hard-refresh (`Ctrl+Shift+R`) `https://kotsafe.com/dashboard#threatmap`; any live P2P tunnel sessions, device locations, or IP threat events logged by the updated app will now map globally with directed `Client ⇄ Exit Node` and `C2 → Target` paths.
+
+### 2026-12-07 20:45 | Antigravity
+- **My prompt:** Show actual Threat Map activity without fake data (`T052`), push web update, and update Android client.
+- **Plan:** Wire `CloudSyncManager.logSecurityThreat` from live `SecurityBlocklistManager` incident blocks (excluding bulk feed imports) and new `AlertStore` alerts; surface real non-geotagged events cleanly below the map in `#tm-ungeotagged` while keeping pins strictly `countryCode`-verified; test web + Android, install APK on `SM_S931B`, and push `kotsafe-site` (`9ccea8f`).
+- **Changes:** Updated `app/src/main/java/com/kotsafe/security/model/CloudSyncManager.java`, `SecurityBlocklistManager.java`, `AlertStore.java`, `app/src/test/java/com/kotsafe/security/model/CloudSyncGeoEnrichmentTest.java`; updated `/home/kali/Documents/kotsafe-website/kotsafe-site/dashboard.html`, `assets/dashboard.css`, `assets/dashboard-core.js`, `assets/dashboard.js`, `tests/dashboard.test.cjs` (`kotsafe-site` `9ccea8f`).
+- **Result:** Web `node --test` **20 passed, 0 failed** (`dashboard.test.cjs` 9 + `threat-intel.test.cjs` 11); pushed `kotsafe-site` **`9ccea8f`** to `origin/main`; Android `testFullPowerDebugUnitTest` (3 filtered suites) **12 passed** (`0` failed/errors/skipped) + `assembleFullPowerDebug` **BUILD SUCCESSFUL in 13s**; installed onto `SM_S931B` (`Success`); `git diff --check` clean in both repos.
+- **Stopped at:** Deployed APK to `SM_S931B`, synced `kotsafe-site` **`9ccea8f`** live on Hostinger (`HOST_HEAD=9ccea8f`), restored `backend/.env` (`chmod 600`, `1772` bytes), ran `php backend/artisan optimize:clear`, and verified `COV_HTTP=200` and `CAPTCHA_HTTP=200`.
+- **Next:** Hard-refresh (`Ctrl+Shift+R`) `https://kotsafe.com/dashboard#threatmap` (`ENGINE STATUS: Operational`) and verify real events/blocks sync from `SM_S931B`.
+
+### 2026-12-07 20:09 | Antigravity
+- **My prompt:** Improve Threat Map design and working (`T051`).
+- **Plan:** Redesign `<section data-panel="threatmap">` with accurate projected world coastlines, graticule, live KPI cards, layer filters, tooltip, and region drilldown inspector; implement ISO-2 geo projection/aggregation across events + `p2p_nodes` in `dashboard-core.js` / `dashboard.js`; enrich Android `CloudSyncManager` with IP-literal offline MaxMind `countryCode` resolution; verify with web + Android tests and Chromium preview.
+- **Changes:** Updated `/home/kali/Documents/kotsafe-website/kotsafe-site/dashboard.html`, `assets/dashboard.css`, `assets/dashboard-core.js`, `assets/dashboard.js`, `tests/dashboard.test.cjs`; updated `app/src/main/java/com/kotsafe/security/model/CloudSyncManager.java`; added `app/src/test/java/com/kotsafe/security/model/CloudSyncGeoEnrichmentTest.java`.
+- **Result:** Web `node --test` **20 passed, 0 failed** (`dashboard.test.cjs` 9 + `threat-intel.test.cjs` 11); committed & pushed `kotsafe-site` **`2cc1608`** to `origin/main` (`SurajAdhikari0/Kotsafe-website.git`); Android `testFullPowerDebugUnitTest` (filtered 3 suites) **11 passed** (`0` failed/errors/skipped); `assembleFullPowerDebug` **BUILD SUCCESSFUL in 4s**; APK installed onto `SM_S931B` (`Success`); headless Chromium visual preview verified; `git diff --check` clean in both repos.
+- **Stopped at:** `kotsafe-site` `2cc1608` pushed to `origin/main`; `/api/v1/threat-intel/coverage` is `HTTP 200` (`5` records) while `https://kotsafe.com/dashboard` still served `?v=20261202a`/`20261201b` right after push (pending Hostinger pull/deploy).
+- **Next:** Trigger/verify Hostinger pull on `~/domains/kotsafe.com/public_html` (and restore `backend/.env` from `../kotsafe_backend.env` + `php backend/artisan optimize:clear` if Hostinger resets untracked files).
+
+### 2026-12-07 19:49 | Antigravity
+- **My prompt:** Fix ThreatFox/URLhaus HTTP `401` errors observed during Android scans by skipping unauthenticated direct abuse.ch calls without personal API keys and relying on `KotSafeCloudProvider` (`T050`).
+- **Plan:** Gate `ThreatFoxProvider`, `URLhausProvider`, and `MalwareBazaarProvider` availability behind non-empty trimmed API keys (`PREF_THREATFOX_KEY`, `PREF_URLHAUS_KEY`, `PREF_MB_KEY`), short-circuit unauthenticated feed syncs in `ThreatFeedSyncManager`, add unit tests (`AbuseChProviderKeyGatingTest`), run unit tests + build APK, and deploy to `SM_S931B`.
+- **Changes:** Updated `app/src/main/java/com/kotsafe/security/model/ThreatFoxProvider.java`, `URLhausProvider.java`, `MalwareBazaarProvider.java`, `ThreatFeedSyncManager.java`; added `app/src/test/java/com/kotsafe/security/model/AbuseChProviderKeyGatingTest.java`.
+- **Result:** Android Robolectric/unit tests **55 passed** across 14 suites (`0` failed/errors/skipped) and `assembleFullPowerDebug` **BUILD SUCCESSFUL in 16s**; installed onto `SM_S931B` (`adb install -r`: `Success`).
+- **Stopped at:** Deployed `T050` fix to Galaxy S25 (`SM_S931B`).
+- **Next:** Run an on-device scan on `SM_S931B` to confirm zero `ThreatFoxProvider` / `URLhausProvider` 401 warnings in logcat.
+
+### 2026-12-07 19:30 | Antigravity
+- **My prompt:** Security audit and hardening of KotSafe ↔ ChatGPT MCP server and Android integration (`T049`).
+- **Plan:** Add strict nonce CSP + Firebase SRI on `/oauth/authorize`, per-IP hashed rate limits and duplicate forwarding-header checks in `Boundary`, DCR active-client eviction protection in `store.py`, single-header `Cache-Control` dedup in `secure_send`, and lockscreen-private / unlock-required Android approval notifications (`ChatGptDeviceAgent.java`).
+- **Changes:** Updated `services/chatgpt-mcp/src/kotsafe_mcp/oauth_as.py`, `store.py`, `server.py`, added `services/chatgpt-mcp/tests/test_security_hardening.py`, and updated `app/src/main/java/com/kotsafe/security/ai/ChatGptDeviceAgent.java`.
+- **Result:** Python `pytest` **105 passed** locally (`7.51s`) and **105 passed** on Oracle VPS (`34.37s`), `kotsafe-mcp.service` active, single `Cache-Control` header verified live; Android `ChatGpt*` **31 passed** (`BUILD SUCCESSFUL in 54s`) and APK installed (`Success`) on `SM_S931B`; `git diff --check` clean.
+- **Stopped at:** Hardened build live on Oracle VPS (`130.210.16.110`) and Galaxy S25 (`SM_S931B`).
+- **Next:** Operator can optionally enable Cloudflare edge WAF rate limiting rules on `/oauth/register` and `/oauth/authorize` and periodic `firebase-public-jwks.json` refresh.
+
+### 2026-12-07 16:01 | Antigravity
+- **My prompt:** Redesign Connect with ChatGPT screen and show a dedicated, well-designed Disconnect with ChatGPT experience once connected (`T048`).
+- **Plan:** Build custom `ChatGptConnectionCardPreference` + `pref_chatgpt_hero_card.xml` + adaptive Day/Night card/tile/disconnect drawables, wire live check-in metrics/Open ChatGPT/Check now/Disconnect actions in `ChatGptSettingsFragment`, polish `pref_chatgpt.xml` icons & `strings_chatgpt.xml`, add Robolectric card tests, and install on `SM_S931B`.
+- **Changes:** Added `ChatGptConnectionCardPreference.java`, `ChatGptConnectionCardPreferenceTest.java`, `pref_chatgpt_hero_card.xml`, `bg_chatgpt_hero_card.xml`, `bg_chatgpt_metric_tile.xml`, `bg_chatgpt_disconnect_btn.xml`; updated `pref_chatgpt.xml`, `strings_chatgpt.xml`, `ChatGptSettingsFragment.java`.
+- **Result:** Android `ChatGpt*` **31 passed** (0 failed/errors/skipped) and `fullPowerDebug` APK built (`33s`), installed (`Success`) on `SM_S931B` (`pid 691`, zero crashes); `git diff --check` clean.
+- **Stopped at:** Deployed to `SM_S931B`.
+- **Next:** Open KotSafe → Settings → AI & Autonomous → Connect with ChatGPT on Galaxy S25 to view the new hero card and connected Disconnect button.
+
+### 2026-12-07 15:52 | Antigravity
+- **My prompt:** Enforce device-telemetry-only boundary (never server access), block sensitive info queries, and prevent normal users from getting developer/feature-fix prompts unless verified as KotSafe Admin (`T047`).
+- **Plan:** Add `is_admin` + `KOTSAFE_ADMIN_UIDS` + `kotsafe-mcp-admin set-admin` in `services/chatgpt-mcp`, return `caller_role` (`admin` vs `user`), block prompt injections/secret extraction for all callers and dev/fix prompts for non-admins via `check_restricted_query`, update FastMCP `instructions`, reuse `AiAccessController.isAdversarialOrSensitiveQuery` in Android `run_local_analysis`, and scrub internal Java class names from diagnostics.
+- **Changes:** Updated `services/chatgpt-mcp/src/kotsafe_mcp/config.py`, `contracts.py`, `store.py`, `cli.py`, `server.py`; added `services/chatgpt-mcp/tests/test_role_and_security_guards.py`; updated `app/src/main/java/com/kotsafe/security/ai/ChatGptDeviceAgent.java`, `ChatGptFirewallController.java`, `ChatGptSocBridge.java`.
+- **Result:** Python `pytest` **103 passed** locally (`6.38s`) and **103 passed** on Oracle VPS (`30.13s`), `kotsafe-mcp.service` active; Android `ChatGpt*` **29 passed** (`BUILD SUCCESSFUL in 19s`), APK installed (`Success`) on `SM_S931B`; `git diff --check` clean.
+- **Stopped at:** Deployed on Oracle VPS and installed on `SM_S931B`. Default `caller_role` is `"user"` (fail-closed) until an admin UID is explicitly granted via `kotsafe-mcp-admin set-admin` or `KOTSAFE_ADMIN_UIDS`.
+- **Next:** Operator can optionally run `kotsafe-mcp-admin set-admin <firebase_uid>` on the VPS for their own admin UID; test live ChatGPT connector.
+
+### 2026-12-07 15:39 | Antigravity
+- **My prompt:** End-to-end investigation and repair of remote firewall activation (`402f2a2007054ccf9f6cfeae7ea623ac`, `QUEUED -> UNKNOWN`), persistent operation state machine + transition audit across backend and Android, background local approval notification, and stale scan report fix (`T046`).
+- **Plan:** Trace VPS SQLite + Android logcat + CaptureService, implement canonical lifecycle (`QUEUED/DELIVERED/AWAITING_APPROVAL/APPROVED/EXECUTING/VERIFYING/SUCCEEDED/FAILED/REJECTED/EXPIRED/CANCELLED/UNKNOWN`) with `operation_transitions` table + `/agent/state` + sweep job, add SQLite `ChatGptOperationStore`, `ChatGptFirewallController` (start `CaptureService` when OS consent exists + verify native firewall), `ChatGptApprovalReceiver` notification flow, and `ScanReportDbHelper` save in `AntivirusScanService`.
+- **Changes:** Updated `services/chatgpt-mcp/src/kotsafe_mcp/contracts.py`, `store.py`, `server.py`, `tests/test_additional_guards.py`; added `services/chatgpt-mcp/tests/test_operation_lifecycle.py`; added `app/src/main/java/com/kotsafe/security/ai/ChatGptOperationStore.java`, `ChatGptFirewallController.java`, `ChatGptApprovalReceiver.java`, `ChatGptFirewallControllerTest.java`, `ChatGptOperationStoreTest.java`; updated `ChatGptDeviceAgent.java`, `AntivirusScanService.java`, `AndroidManifest.xml`, `strings_chatgpt.xml`.
+- **Result:** Python `pytest` **101 passed** locally (`7.90s`) and **101 passed** on Oracle VPS (`27.40s`), `kotsafe-mcp.service` active; Android `ChatGpt*` **29 passed** & `fullPowerDebug` APK built (`15s`), expanded Android tests **39 passed** (`20s`); installed (`Success`) on `SM_S931B` with active foreground service and VPS check-in (`seen_utc: 2026-12-07T10:07:46+00:00`); `git diff --check` clean.
+- **Stopped at:** Deployed on Oracle VPS and installed on `SM_S931B`; live ChatGPT-triggered `set_firewall_state(enabled=true)` verification awaits user prompt in ChatGPT (OAuth caller is ChatGPT).
+- **Next:** User tests enabling firewall from ChatGPT (`SM-S931B`) and verifies live `SUCCEEDED` transition trace + real `CaptureService.isFirewallRunning() == true`.
+
+### 2026-12-07 15:09 | Antigravity
+- **My prompt:** Make ChatGPT act as a Mobile SOC Analyst using KotSafe's on-device security, network, MITRE ATT&CK, threat-intel, and containment telemetry.
+- **Plan:** Build bounded `ChatGptSocBridge` on Android (`get_soc_posture`, enriched `get_security_report`, `get_network_incidents`, `lookup_threat_indicator`, `contain_threat` via `ResponseEngine`), wire 15 actions through `ChatGptDeviceAgent` + `contracts.py` + `server.py` with SOC analyst MCP instructions, test locally and on Oracle VPS, deploy wheel, and install updated APK on `SM_S931B`.
+- **Changes:** Added `app/src/main/java/com/kotsafe/security/ai/ChatGptSocBridge.java`, `app/src/test/java/com/kotsafe/security/ai/ChatGptSocBridgeTest.java`, and `services/chatgpt-mcp/tests/test_soc_tools.py`; updated `app/src/main/java/com/kotsafe/security/ai/ChatGptDeviceAgent.java`, `services/chatgpt-mcp/src/kotsafe_mcp/contracts.py`, and `services/chatgpt-mcp/src/kotsafe_mcp/server.py` (fixed `MitreTechnique.Tactic` -> `.tactic.label` in `ChatGptSocBridge`).
+- **Result:** Python `pytest` **97 passed** locally (`6.56s`) and **97 passed** on Oracle VPS (`27.91s`), `kotsafe-mcp.service` active; Android `ChatGpt*` **22 passed** (0 failed/errors/skipped) and `fullPowerDebug` APK built (`24s`) and installed (`Success`) on `SM_S931B`; live VPS `state.sqlite3` confirmed `SM-S931B` polling with all 15 supported actions; `git diff --check` clean.
+- **Stopped at:** Deployed and live on Oracle VPS and Galaxy S25 (`SM_S931B`).
+- **Next:** Refresh KotSafe connector or start a new ChatGPT conversation so ChatGPT loads the 4 new SOC tools and updated instructions.
+
+### 2026-12-07 14:13 | Antigravity
+- **My prompt:** Update consent text for full access + add a separate "Give full write actions to ChatGPT" toggle to skip approval prompts, and reduce unnecessary ChatGPT confirmations.
+- **Plan:** Add opt-in `chatgpt_auto_approve_writes` switch + dialog (`ChatGptAccessSettings`, `ChatGptDeviceAgent`, `ChatGptSettingsFragment`, `pref_chatgpt.xml`, `strings_chatgpt.xml`), mark read-only MCP queued tools `read=True` and `start_scan`/`probe_exit_nodes` `destructive=False` in `server.py`, add tests, deploy VPS wheel, and install APK on `SM_S931B`.
+- **Changes:** `ChatGptAccessSettings.java`, `ChatGptDeviceAgent.java`, `ChatGptSettingsFragment.java`, `pref_chatgpt.xml`, `strings_chatgpt.xml`, `ChatGptAccessSettingsTest.java`, `services/chatgpt-mcp/src/kotsafe_mcp/server.py`, `services/chatgpt-mcp/tests/test_firebase_oauth_as.py`.
+- **Result:** Python `pytest` 96/96 passed locally (6.13s) & 96/96 on VPS (27.52s), `kotsafe-mcp` active; Android `ChatGpt*` 19/19 passed & APK built (9s) and installed (`Success`) on `SM_S931B`; `git diff --check` clean.
+- **Stopped at:** Live on Oracle VPS and Galaxy S25; user can toggle "Give full write actions to ChatGPT" in KotSafe and test `start_scan` / status in ChatGPT.
+- **Next:** None unless OpenAI connector testing needs further tuning.
+
+### 2026-12-07 13:49 | Antigravity
+- **My prompt:** Build/install/verify `T043` on Galaxy S25 (`SM_S931B`) and update `Open ChatGPT` to launch the ChatGPT Android APK (`com.openai.chatgpt`) directly instead of Brave web.
+- **Plan:** Build & test `T043`, add `createChatGptLaunchIntent` (`com.openai.chatgpt` launcher with `https://chatgpt.com` fallback) + `<queries>` visibility + Robolectric unit test, rebuild/install APK on `SM_S931B`, and verify `Phone connected` + `com.openai.chatgpt/.MainActivity` launch.
+- **Changes:** `app/src/main/java/com/kotsafe/security/fragments/prefs/ChatGptSettingsFragment.java`, `app/src/main/AndroidManifest.xml`, `app/src/test/java/com/kotsafe/security/ai/ChatGptAccessSettingsTest.java`.
+- **Result:** `:app:testFullPowerDebugUnitTest --tests 'com.kotsafe.security.ai.ChatGpt*' :app:assembleFullPowerDebug -PCHATGPT_CONNECTOR_URL=https://mcp.kotsafe.com` BUILD SUCCESSFUL (18/18 passed, 0 skipped/failed); `adb install -r` Success; `SM_S931B` showed `Phone connected` (`7 Dec 2026 2:04:07 pm`), `15 of 15 categories selected locally`, and tapping `Open ChatGPT` launched `com.openai.chatgpt/.MainActivity`; live VPS ChatGPT `get_device_status` (`a6e84fa449e34063a13ebe4c71cddceb`) `SUCCEEDED`; `git diff --check` clean.
+- **Stopped at:** Verified live on `SM_S931B` and `mcp.kotsafe.com`.
+- **Next:** Ready to review/commit when requested.
+
+### 7 December 2026 — T043 Android ChatGPT connection recovery
+
+Updated ChatGptDeviceAgent, ChatGptDeviceSession, ChatGptSettingsFragment and strings_chatgpt.xml. The connection screen uses authenticated poll acknowledgements, distinguishes temporary failure from a denied or expired link, and reconnects with selected permissions. Added ChatGptCheckInTest and a revoked-device integration case in test_firebase_oauth_as.py. No server runtime changes.
+
+Verified the three changed Java sources with javac and cached Android dependencies, resource compilation with aapt2, two JUnit cases, and 94 in-process server tests. The socket pilot and occupied-port readiness check require sockets unavailable in this environment. Gradle startup and ADB are blocked by the same restriction. The live device list was empty. Pending: assemble and install the updated APK and verify a real S25 status request through ChatGPT.
+
+
+### 2026-12-06 23:20 | Antigravity
+- **My prompt:** Replace Auth0 with Firebase-backed OAuth 2.1 directly on `mcp.kotsafe.com` and silent 1-tap phone enrollment (Option B).
+- **Plan:** Build `oauth_as.py` + RFC 8414/7591/PKCE endpoints in `kotsafe-mcp`, add `POST /agent/self-enroll` on server & `ChatGptDeviceAgent.selfEnroll` in Android, generate VPS RSA-2048 signing key, test local + VPS + Android, verify live HTTPS endpoints & `--online` preflight.
+- **Changes:** Added `services/chatgpt-mcp/src/kotsafe_mcp/oauth_as.py` & `tests/test_firebase_oauth_as.py`; updated `config.py`, `contracts.py`, `auth.py`, `store.py`, `server.py`, `ChatGptDeviceAgent.java`, `ChatGptSettingsFragment.java`, `strings_chatgpt.xml`. Provisioned `/etc/kotsafe-mcp/oauth-signing-key.pem`, refreshed `/etc/kotsafe-mcp/public-jwks.json`, and updated `/etc/kotsafe-mcp/environment` (`KOTSAFE_OAUTH_ISSUER=https://mcp.kotsafe.com`, `KOTSAFE_FIREBASE_AUTH_DOMAIN=auth.kotsafe.com`).
+- **Result:** Python `pytest`: 95/95 passed locally & 95/95 on VPS; `kotsafe-mcp-check --online`: all 9 checks PASS; Android `ChatGpt*` tests & APK build: BUILD SUCCESSFUL; installed on `SM_S931B` (`PID 12825`); live public HTTPS discovery/JWKS/authorize probes verified (`HTTP/2 200`). `git diff --check` clean.
+- **Stopped at:** Ready for live user phone + ChatGPT test.
+- **Next:** Add `mcp.kotsafe.com` to Firebase Console Authorized domains (`kotsafe-9b782`), tap Connect with ChatGPT on Galaxy S25, and add `https://mcp.kotsafe.com/mcp` inside ChatGPT.
+
+### 2026-12-06 23:03 | Antigravity
+- **My prompt:** Configure Auth0/Cloudflare MCP pilot on Oracle VPS and eliminate manual pairing codes so normal KotSafe users can tap Connect with ChatGPT and redirect straight to ChatGPT.
+- **Plan:** Deploy isolated `kotsafe-mcp` on `127.0.0.1:8797` behind Cloudflare `mcp.kotsafe.com`, add PKCE self-service linking (`/connect/start`, `/connect/authorize`, `/connect/callback`, `/agent/complete-handoff`), wire `kotsafe://chatgpt-pair` in Android (`ChatGptSettingsFragment`, `MainActivity`, `SettingsActivity`, `ChatGptDeviceAgent`), test Python + Android + VPS, and install configured APK on `SM_S931B`.
+- **Changes:** `services/chatgpt-mcp/src/kotsafe_mcp/{config,contracts,auth,store,server,readiness}.py`, `services/chatgpt-mcp/tests/test_self_service_connect.py`, `app/src/main/{AndroidManifest.xml,res/values/strings_chatgpt.xml}`, `app/src/main/java/com/kotsafe/security/{activities/MainActivity.java,activities/prefs/SettingsActivity.java,ai/ChatGptAccessSettings.java,ai/ChatGptDeviceAgent.java,fragments/prefs/ChatGptSettingsFragment.java}`, `app/src/test/java/com/kotsafe/security/ai/ChatGptAccessSettingsTest.java`. Oracle VPS `/etc/kotsafe-mcp/{environment,public-jwks.json,firebase-public-jwks.json}` configured (Auth0 `kotsafe.us.auth0.com/` + `kotsafe-9b782`); owner `google-oauth2|106263096868803485103` ↔ `9GvMej9IHbWr7f3u1ZLrauoXq6j2` enabled.
+- **Result:** Python `pytest`: 94/94 passed locally & 94/94 on VPS; Android `ChatGpt*` tests & `:app:assembleFullPowerDebug -PCHATGPT_CONNECTOR_URL=https://mcp.kotsafe.com`: BUILD SUCCESSFUL; installed on `SM_S931B` (`PID 6232`); live `https://mcp.kotsafe.com/.well-known/oauth-protected-resource/mcp` (`HTTP/2 200`) & `/connect/authorize?session=invalid` (`HTTP/2 302`). `git diff --check` clean.
+- **Stopped at:** Ready for live end-to-end phone + ChatGPT test once Auth0 callback/audience URLs are confirmed.
+- **Next:** Add `https://mcp.kotsafe.com/connect/callback` + Default Audience `https://mcp.kotsafe.com/mcp` in Auth0, tap Connect with ChatGPT on Galaxy S25, and test inside ChatGPT.
+
 ### 2026-12-03 21:40 | Codex
 - **My prompt:** Resume remaining MCP work after Oracle SSH connection
 - **Plan:** Continue approved T040; fix deployment conflict, verify clean dependencies/Android and package Oracle pilot before activation approval.

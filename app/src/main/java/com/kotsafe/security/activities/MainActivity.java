@@ -641,6 +641,18 @@ public class MainActivity extends BaseActivity {
             if (licenseKey != null && !licenseKey.trim().isEmpty()) {
                 handleLicenseDeepLinkActivation(licenseKey.trim());
             }
+        } else if ("kotsafe".equals(uri.getScheme()) && "chatgpt-pair".equals(uri.getHost())) {
+            intent.setData(null);
+            Intent settingsIntent = new Intent(this, com.kotsafe.security.activities.prefs.SettingsActivity.class);
+            settingsIntent.putExtra(com.kotsafe.security.activities.prefs.SettingsActivity.TARGET_PREF_EXTRA, "chatgpt_settings");
+            String handoff = uri.getQueryParameter("handoff");
+            String status = uri.getQueryParameter("status");
+            if (handoff != null && handoff.matches("[A-Za-z0-9_-]{43}")) {
+                settingsIntent.putExtra(com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment.ARG_HANDOFF, handoff);
+            } else if (status != null) {
+                settingsIntent.putExtra(com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment.ARG_PAIR_ERROR, status);
+            }
+            startActivity(settingsIntent);
         }
     }
 

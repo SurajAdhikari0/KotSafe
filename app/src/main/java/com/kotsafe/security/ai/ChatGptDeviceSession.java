@@ -70,7 +70,7 @@ public final class ChatGptDeviceSession {
         new ChatGptAccessSettings(context).setAllSelected(false);
     }
 
-    public synchronized JSONObject read() throws Exception {
+    private synchronized JSONObject stored() throws Exception {
         if (!isConfigured() || !KotSafeUserManager.isUserAuthenticated(context)
                 || !KotSafeUserManager.getUid(context).equals(prefs.getString("account_uid", ""))) return null;
         String encoded = prefs.getString("ciphertext", "");
@@ -79,9 +79,23 @@ public final class ChatGptDeviceSession {
         cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128,
                 Base64.decode(prefs.getString("iv", ""), Base64.NO_WRAP)));
         JSONObject value = new JSONObject(new String(cipher.doFinal(Base64.decode(encoded, Base64.NO_WRAP)), StandardCharsets.UTF_8));
-        if (value.getLong("expires_at") <= System.currentTimeMillis() / 1000L
-                || !BuildConfig.CHATGPT_CONNECTOR_URL.equals(value.getString("origin"))) return null;
+        if (!BuildConfig.CHATGPT_CONNECTOR_URL.equals(value.getString("origin"))) return null;
         return value;
+    }
+
+    public JSONObject read() throws Exception {
+        JSONObject value = stored();
+        return value != null && value.getLong("expires_at") > System.currentTimeMillis() / 1000L ? value : null;
+    }
+
+    /** Includes expired links for the current account and connector only. */
+    public String enrolledId() {
+        try {
+            JSONObject value = stored();
+            return value == null ? null : value.getString("device_id");
+        } catch (Exception unavailable) {
+            return null;
+        }
     }
 
     public boolean isPaired() {

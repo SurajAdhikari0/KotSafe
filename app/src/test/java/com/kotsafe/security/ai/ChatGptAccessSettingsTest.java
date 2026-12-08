@@ -73,4 +73,59 @@ public class ChatGptAccessSettingsTest {
         assertTrue(defaults.getBoolean(AiConfig.PREF_AI_ENABLED, false));
         assertTrue(defaults.getBoolean("malware_detection", false));
     }
+
+    @Test
+    public void autoApproveWritesStartsOffAndResetsWithChoices() {
+        assertFalse(settings.isAutoApproveWritesEnabled());
+        assertTrue(ChatGptDeviceAgent.requiresLocalApproval("start_scan", settings));
+        assertTrue(ChatGptDeviceAgent.requiresLocalApproval("set_firewall_state", settings));
+        assertFalse(ChatGptDeviceAgent.requiresLocalApproval("get_device_status", settings));
+
+        settings.setAutoApproveWritesEnabled(true);
+        assertTrue(settings.isAutoApproveWritesEnabled());
+        assertFalse(settings.areAllSelected());
+        assertFalse(ChatGptDeviceAgent.requiresLocalApproval("start_scan", settings));
+        assertFalse(ChatGptDeviceAgent.requiresLocalApproval("set_firewall_state", settings));
+        assertTrue(ChatGptDeviceAgent.requiresLocalApproval("start_scan", null));
+
+        settings.setAllSelected(false);
+        assertFalse(settings.isAutoApproveWritesEnabled());
+        assertTrue(ChatGptDeviceAgent.requiresLocalApproval("start_scan", settings));
+    }
+
+    @Test
+    public void capabilityKeyRoundTripsCleanly() {
+        for (Capability capability : Capability.values()) {
+            assertEquals(capability, Capability.fromKey(capability.key()));
+        }
+        assertNull(Capability.fromKey("unknown_cap"));
+        assertNull(Capability.fromKey(null));
+    }
+
+    @Test
+    public void openChatGptPrefersInstalledAppAndFallsBackToWeb() {
+        android.content.Intent webFallback = com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment
+                .createChatGptLaunchIntent(context);
+        assertEquals(android.content.Intent.ACTION_VIEW, webFallback.getAction());
+        assertEquals("https://chatgpt.com", String.valueOf(webFallback.getData()));
+
+        android.content.pm.PackageInfo pkg = new android.content.pm.PackageInfo();
+        pkg.packageName = "com.openai.chatgpt";
+        android.content.Intent launch = new android.content.Intent(android.content.Intent.ACTION_MAIN);
+        launch.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+        launch.setPackage("com.openai.chatgpt");
+        launch.setClassName("com.openai.chatgpt", "com.openai.chatgpt.MainActivity");
+        org.robolectric.Shadows.shadowOf(context.getPackageManager()).installPackage(pkg);
+        org.robolectric.Shadows.shadowOf(context.getPackageManager())
+                .addResolveInfoForIntent(new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                        .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+                        .setPackage("com.openai.chatgpt"), new android.content.pm.ResolveInfo() {{
+                    activityInfo = new android.content.pm.ActivityInfo();
+                    activityInfo.packageName = "com.openai.chatgpt";
+                    activityInfo.name = "com.openai.chatgpt.MainActivity";
+                }});
+        android.content.Intent appIntent = com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment
+                .createChatGptLaunchIntent(context);
+        assertEquals("com.openai.chatgpt", appIntent.getComponent().getPackageName());
+    }
 }

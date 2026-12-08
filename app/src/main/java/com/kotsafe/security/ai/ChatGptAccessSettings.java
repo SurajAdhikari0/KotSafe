@@ -30,9 +30,20 @@ public final class ChatGptAccessSettings {
 
         Capability(String key) { this.key = key; }
 
+        public String key() { return key; }
+
         public String preferenceKey() { return "chatgpt_access_" + key; }
+
+        public static Capability fromKey(String key) {
+            if (key == null) return null;
+            for (Capability capability : values()) {
+                if (capability.key.equals(key)) return capability;
+            }
+            return null;
+        }
     }
 
+    private static final String PREF_AUTO_APPROVE_WRITES = "chatgpt_auto_approve_writes";
     private final SharedPreferences preferences;
 
     public ChatGptAccessSettings(Context context) {
@@ -53,6 +64,23 @@ public final class ChatGptAccessSettings {
         SharedPreferences.Editor editor = preferences.edit();
         for (Capability capability : Capability.values()) {
             editor.putBoolean(capability.preferenceKey(), selected);
+        }
+        if (!selected) {
+            editor.remove(PREF_AUTO_APPROVE_WRITES);
+        }
+        editor.apply();
+    }
+
+    public boolean isAutoApproveWritesEnabled() {
+        return preferences.getBoolean(PREF_AUTO_APPROVE_WRITES, false);
+    }
+
+    public void setAutoApproveWritesEnabled(boolean enabled) {
+        SharedPreferences.Editor editor = preferences.edit();
+        if (enabled) {
+            editor.putBoolean(PREF_AUTO_APPROVE_WRITES, true);
+        } else {
+            editor.remove(PREF_AUTO_APPROVE_WRITES);
         }
         editor.apply();
     }

@@ -165,6 +165,24 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                             .commit();
                     setTitle("Advanced & Developer Mode");
                 }
+            } else if ("chatgpt_settings".equals(targetPref)) {
+                com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment fragment =
+                        new com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment();
+                Bundle args = new Bundle();
+                String handoff = intent.getStringExtra(com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment.ARG_HANDOFF);
+                if (handoff != null) {
+                    args.putString(com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment.ARG_HANDOFF, handoff);
+                }
+                String pairError = intent.getStringExtra(com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment.ARG_PAIR_ERROR);
+                if (pairError != null) {
+                    args.putString(com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment.ARG_PAIR_ERROR, pairError);
+                }
+                fragment.setArguments(args);
+                getSupportFragmentManager()
+                        .beginTransaction()
+                        .replace(R.id.fragment, fragment, "chatgpt_settings")
+                        .commit();
+                setTitle(R.string.chatgpt_settings_title);
             } else {
                 getSupportFragmentManager()
                         .beginTransaction()

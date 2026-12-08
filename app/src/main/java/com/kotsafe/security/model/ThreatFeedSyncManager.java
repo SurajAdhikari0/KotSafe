@@ -355,6 +355,12 @@ public class ThreatFeedSyncManager {
     // ─── URLhaus Feed Sync ───────────────────────────────────────────────────
 
     private int syncUrlhausFeed() {
+        String key = PreferenceManager.getDefaultSharedPreferences(mContext)
+                .getString(URLhausProvider.PREF_URLHAUS_KEY, "").trim();
+        if (key.isEmpty()) {
+            return 0;
+        }
+
         int added = 0;
         HttpURLConnection conn = null;
         try {
@@ -363,12 +369,7 @@ public class ThreatFeedSyncManager {
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(10000);
-
-            String key = PreferenceManager.getDefaultSharedPreferences(mContext)
-                    .getString(URLhausProvider.PREF_URLHAUS_KEY, "").trim();
-            if (!key.isEmpty()) {
-                conn.setRequestProperty("Auth-Key", key);
-            }
+            conn.setRequestProperty("Auth-Key", key);
 
             if (conn.getResponseCode() != 200) {
                 Log.w(TAG, "URLhaus recent feed HTTP " + conn.getResponseCode());
@@ -426,6 +427,12 @@ public class ThreatFeedSyncManager {
     // ─── ThreatFox Feed Sync ──────────────────────────────────────────────────
 
     private int syncThreatFoxFeed() {
+        String key = PreferenceManager.getDefaultSharedPreferences(mContext)
+                .getString(ThreatFoxProvider.PREF_THREATFOX_KEY, "").trim();
+        if (key.isEmpty()) {
+            return 0;
+        }
+
         int added = 0;
         HttpURLConnection conn = null;
         try {
@@ -433,12 +440,7 @@ public class ThreatFeedSyncManager {
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-
-            String key = PreferenceManager.getDefaultSharedPreferences(mContext)
-                    .getString(ThreatFoxProvider.PREF_THREATFOX_KEY, "").trim();
-            if (!key.isEmpty()) {
-                conn.setRequestProperty("Auth-Key", key);
-            }
+            conn.setRequestProperty("Auth-Key", key);
 
             conn.setDoOutput(true);
             conn.setConnectTimeout(8000);
@@ -528,6 +530,12 @@ public class ThreatFeedSyncManager {
     // ─── MalwareBazaar Feed Sync ─────────────────────────────────────────────
 
     private int syncMalwareBazaarFeed() {
+        String key = PreferenceManager.getDefaultSharedPreferences(mContext)
+                .getString(MalwareBazaarProvider.PREF_MB_KEY, "").trim();
+        if (key.isEmpty()) {
+            return 0;
+        }
+
         int added = 0;
         HttpURLConnection conn = null;
         try {
@@ -535,6 +543,7 @@ public class ThreatFeedSyncManager {
             conn = (HttpURLConnection) url.openConnection();
             conn.setRequestMethod("POST");
             conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8");
+            conn.setRequestProperty("Auth-Key", key);
             conn.setDoOutput(true);
             conn.setConnectTimeout(8000);
             conn.setReadTimeout(10000);

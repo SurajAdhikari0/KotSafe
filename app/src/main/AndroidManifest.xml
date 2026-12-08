@@ -30,6 +30,10 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
+    <queries>
+        <package android:name="com.openai.chatgpt" />
+    </queries>
+
     <application
         android:name=".KotSafe"
         android:icon="@mipmap/ic_launcher"
@@ -70,6 +74,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="kotsafe" android:host="license" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="kotsafe" android:host="chatgpt-pair" />
             </intent-filter>
         </activity>
 
@@ -392,6 +402,10 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-authorized device management link to the configured KotSafe ChatGPT connector" />
         </service>
+
+        <receiver
+            android:name=".ai.ChatGptApprovalReceiver"
+            android:exported="false" />
 
         <service
             android:name=".CaptureService"

@@ -358,5 +358,131 @@
     "status": "in progress",
     "created": "2026-12-03 11:19 IST",
     "updated": "2026-12-03 21:30 IST"
+  },
+  {
+    "id": "T041",
+    "title": "Implement self-service 1-tap ChatGPT linking and auto-pairing",
+    "detail": "Live VPS deployment + OAuth PKCE /connect flow + kotsafe://chatgpt-pair Android deep link",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-06 23:04 IST",
+    "updated": "2026-12-06 23:04 IST"
+  },
+  {
+    "id": "T042",
+    "title": "Implement Firebase-backed OAuth 2.1 AS and silent phone self-enrollment (Option B)",
+    "detail": "Replace Auth0 external dependency with Firebase-backed OAuth 2.1 AS on mcp.kotsafe.com + silent /agent/self-enroll",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-06 23:13 IST",
+    "updated": "2026-12-06 23:20 IST"
+  },
+  {
+    "id": "T043",
+    "title": "Verify Android ChatGPT check-in and recover stale device links",
+    "detail": "",
+    "owner": "Codex",
+    "status": "in progress",
+    "created": "2026-12-07 12:34 IST",
+    "updated": "2026-12-07 12:35 IST"
+  },
+  {
+    "id": "T044",
+    "title": "Add opt-in ChatGPT write auto-approval toggle and read-only MCP hints (T044)",
+    "detail": "Add auto-approve write-actions switch (off by default) in ChatGptAccessSettings/SettingsFragment/DeviceAgent and read=True on read-only queued MCP tools",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-07 14:08 IST",
+    "updated": "2026-12-07 14:13 IST"
+  },
+  {
+    "id": "T045",
+    "title": "Turn ChatGPT into KotSafe SOC Analyst with deep evidence, IOC lookup, and containment tools (T045)",
+    "detail": "Expose bounded DeviceSecurityEngine posture, scan findings, suspicious/blocked network & spyware alerts, IOC threat intel lookup, app/domain containment, and SOC analyst MCP instructions",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-07 15:01 IST",
+    "updated": "2026-12-07 15:09 IST"
+  },
+  {
+    "id": "T046",
+    "title": "Repair remote firewall activation, persistent operation state machine, background approval notifications, and scan report persistence (T046)",
+    "detail": "Fix set_firewall_state VPN startup/verification, implement explicit operation state machine & transition log on backend and Android SQLite store, add actionable background approval notifications, and persist AntivirusScanService reports.",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-07 15:30 IST",
+    "updated": "2026-12-07 15:38 IST"
+  },
+  {
+    "id": "T047",
+    "title": "Enforce device-telemetry-only boundary, sensitive-info guard, and verified admin-only fix prompts on ChatGPT MCP (T047)",
+    "detail": "Add server-verified admin role (KOTSAFE_ADMIN_UIDS / owners.is_admin / kotsafe-mcp-admin CLI), block sensitive/server/dev-prompt queries in contracts/server/Android, scrub internal class names from user-facing diagnostics, and enforce role-based instructions.",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-07 15:49 IST",
+    "updated": "2026-12-07 15:52 IST"
+  },
+  {
+    "id": "T048",
+    "title": "Redesign Connect with ChatGPT hero connection card, connected stats strip, and Disconnect with ChatGPT experience (T048)",
+    "detail": "Replace plain connection rows with an adaptive KotSafe hero card Preference showing disconnected setup, verifying/reconnect states, and connected dashboard with live metrics, Open ChatGPT, Refresh, and prominent Disconnect.",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-07 15:56 IST",
+    "updated": "2026-12-07 16:01 IST"
+  },
+  {
+    "id": "T049",
+    "title": "Apply security hardening: CSP nonce + SRI, header dedup, DCR eviction guard & per-IP rate limits, and lockscreen-safe Android approvals (T049)",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-07 19:25 IST",
+    "updated": "2026-12-07 19:29 IST"
+  },
+  {
+    "id": "T050",
+    "title": "Skip unauthenticated direct ThreatFox/URLhaus queries when API key is missing and rely on KotSafe Cloud (T050)",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-07 19:46 IST",
+    "updated": "2026-12-07 19:49 IST"
+  },
+  {
+    "id": "T051",
+    "title": "Upgrade Dashboard Threat Map design, projection/drilldown logic, and Android countryCode event enrichment (T051)",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-07 20:02 IST",
+    "updated": "2026-12-07 20:08 IST"
+  },
+  {
+    "id": "T052",
+    "title": "Wire real Android threat activity to Firestore security_events and show actual non-geotagged activity cleanly on Threat Map (T052)",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-07 20:40 IST",
+    "updated": "2026-12-07 20:44 IST"
+  },
+  {
+    "id": "T053",
+    "title": "Global Threat Map Client<->ExitNode P2P tunnels, Attacker C2->TargetDevice attack paths, and PK/BD/CN/AF geofence enforcement (T053)",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-07 21:15 IST",
+    "updated": "2026-12-07 21:21 IST"
+  },
+  {
+    "id": "T054",
+    "title": "Add public ChatGPT MCP guide, in-app instructions link, mandatory Beta consent checkbox, and build signed release APKs (T054)",
+    "detail": "",
+    "owner": "Antigravity",
+    "status": "done",
+    "created": "2026-12-08 08:18 IST",
+    "updated": "2026-12-08 08:31 IST"
   }
 ]

@@ -411,6 +411,7 @@ public class AntivirusScanService extends Service {
             };
 
             AntivirusScanEngine.ScanResult result = null;
+            final long scanStartMs = android.os.SystemClock.elapsedRealtime();
             try {
                 result = AntivirusScanEngine.runScan(getApplicationContext(), mode, progressListener);
             } catch (Exception e) {
@@ -419,6 +420,17 @@ public class AntivirusScanService extends Service {
 
             sIsScanning = false;
             sLastResult = result;
+            if (result != null) {
+                try {
+                    long durationMs = Math.max(1L, android.os.SystemClock.elapsedRealtime() - scanStartMs);
+                    com.kotsafe.security.model.ScanReportEntry report =
+                            com.kotsafe.security.model.ScanReportEntry.fromScanResult(result, true, durationMs);
+                    com.kotsafe.security.model.ScanReportDbHelper
+                            .getInstance(getApplicationContext()).insertReport(report);
+                } catch (Exception e) {
+                    Log.w(TAG, "Failed to persist background scan report: " + e.getMessage());
+                }
+            }
             com.kotsafe.security.model.CloudSyncManager.getInstance(getApplicationContext())
                     .recordDashboardScanResult(result != null, result == null ? 0 : result.threatsDetected + result.suspiciousDetected);
 
