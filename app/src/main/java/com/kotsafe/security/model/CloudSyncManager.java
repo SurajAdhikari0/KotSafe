@@ -1129,11 +1129,12 @@ public class CloudSyncManager {
                         CaptureService.stopService();
                     }
                 } else if ("FIND_LOCATE".equalsIgnoreCase(cmd)) {
-                    Log.i(TAG, "Find My Device: refreshing device location");
+                    Log.i(TAG, "Find My Device: requesting fresh device location");
                     FirebaseFirestore fdb = getDb();
                     if (fdb != null && uid != null && myDeviceId != null) {
-                        fdb.collection(COL_USERS).document(uid).collection(COL_DEVICES).document(myDeviceId)
-                                .update("findMyDevice", FindMyDeviceHelper.buildStatusPayload(mContext));
+                        FindMyDeviceHelper.requestFreshLocationAndReport(mContext, payload ->
+                                fdb.collection(COL_USERS).document(uid).collection(COL_DEVICES).document(myDeviceId)
+                                        .update("findMyDevice", payload));
                     }
                 } else if ("FIND_RING".equalsIgnoreCase(cmd)) {
                     Log.i(TAG, "Find My Device: playing alarm ringtone");

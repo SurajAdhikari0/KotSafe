@@ -95,6 +95,40 @@ public final class FindMyDeviceHelper {
         return payload;
     }
 
+    public static void requestFreshLocationAndReport(Context context, java.util.function.Consumer<Map<String, Object>> onReady) {
+        if (context == null || onReady == null) return;
+        Map<String, Object> immediate = buildStatusPayload(context);
+        onReady.accept(immediate);
+        if (!isEnabled(context)) return;
+        boolean hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+        boolean hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+        if (!hasFine && !hasCoarse) return;
+        try {
+            LocationManager lm = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+            if (lm == null) return;
+            String provider = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                    ? LocationManager.GPS_PROVIDER
+                    : (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ? LocationManager.NETWORK_PROVIDER : null);
+            if (provider == null) return;
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                lm.getCurrentLocation(provider, null, ContextCompat.getMainExecutor(context), loc -> {
+                    if (loc != null) {
+                        Map<String, Object> updated = buildStatusPayload(context);
+                        updated.put("lat", loc.getLatitude());
+                        updated.put("lon", loc.getLongitude());
+                        updated.put("accuracyMeters", loc.getAccuracy());
+                        updated.put("locationTime", loc.getTime());
+                        onReady.accept(updated);
+                    }
+                });
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Fresh location request failed: " + e.getMessage());
+        }
+    }
+
     public static int getBatteryPercent(Context context) {
         if (context == null) return -1;
         try {
