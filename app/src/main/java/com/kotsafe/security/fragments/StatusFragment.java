@@ -1987,9 +1987,15 @@ public class StatusFragment extends Fragment implements AppStateListener, MenuPr
         }
 
         // P2P Encrypted Mesh Section
+        boolean adminP2pEnabled = androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext())
+                .getBoolean("pref_admin_p2p_enabled", true);
         View p2pSection = root.findViewById(R.id.p2p_mesh_section);
         if (p2pSection != null) {
-            p2pSection.setVisibility(showCardP2p ? View.VISIBLE : View.GONE);
+            p2pSection.setVisibility((showCardP2p && adminP2pEnabled) ? View.VISIBLE : View.GONE);
+        }
+        View cardP2pBtn = root.findViewById(R.id.card_btn_p2p_mesh);
+        if (cardP2pBtn != null && !adminP2pEnabled) {
+            cardP2pBtn.setVisibility(View.GONE);
         }
     }
 

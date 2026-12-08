@@ -1000,6 +1000,19 @@ public class CloudSyncManager {
         String myDeviceId = getDeviceId();
 
         db.collection(COL_USERS).document(uid)
+                .addSnapshotListener((userSnap, err) -> {
+                    if (err != null || userSnap == null || !userSnap.exists()) return;
+                    Object sfObj = userSnap.get("serviceFlags");
+                    boolean p2pEnabled = true;
+                    if (sfObj instanceof Map) {
+                        Object v = ((Map<?, ?>) sfObj).get("p2pEnabled");
+                        if (v instanceof Boolean) p2pEnabled = (Boolean) v;
+                    }
+                    androidx.preference.PreferenceManager.getDefaultSharedPreferences(mContext)
+                            .edit().putBoolean("pref_admin_p2p_enabled", p2pEnabled).apply();
+                });
+
+        db.collection(COL_USERS).document(uid)
                 .collection(COL_DEVICES).document(myDeviceId)
                 .addSnapshotListener((snapshot, err) -> {
                     if (err != null || snapshot == null || snapshot.getMetadata().isFromCache()) return;
