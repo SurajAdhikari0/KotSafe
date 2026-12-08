@@ -28,7 +28,7 @@
                 android:paddingStart="18dp"
                 android:paddingTop="14dp"
                 android:paddingEnd="18dp"
-                android:paddingBottom="24dp">
+                android:paddingBottom="12dp">
 
                 <!-- Top Handle Bar -->
                 <View
@@ -1041,7 +1041,7 @@
                 android:paddingStart="18dp"
                 android:paddingTop="16dp"
                 android:paddingEnd="18dp"
-                android:paddingBottom="24dp">
+                android:paddingBottom="12dp">
 
                 <!-- Header: Back Arrow + Title and Subtitle -->
                 <LinearLayout
@@ -1570,7 +1570,7 @@
                 android:paddingStart="18dp"
                 android:paddingTop="16dp"
                 android:paddingEnd="18dp"
-                android:paddingBottom="24dp">
+                android:paddingBottom="12dp">
 
                 <!-- Header: Back Arrow + Title and Subtitle -->
                 <LinearLayout
