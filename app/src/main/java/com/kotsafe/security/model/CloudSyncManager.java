@@ -1004,12 +1004,20 @@ public class CloudSyncManager {
                     if (err != null || userSnap == null || !userSnap.exists()) return;
                     Object sfObj = userSnap.get("serviceFlags");
                     boolean p2pEnabled = true;
+                    boolean fmdEnabled = true;
+                    boolean tiEnabled = true;
                     if (sfObj instanceof Map) {
-                        Object v = ((Map<?, ?>) sfObj).get("p2pEnabled");
-                        if (v instanceof Boolean) p2pEnabled = (Boolean) v;
+                        Map<?, ?> sf = (Map<?, ?>) sfObj;
+                        if (sf.get("p2pEnabled") instanceof Boolean) p2pEnabled = (Boolean) sf.get("p2pEnabled");
+                        if (sf.get("findMyDeviceEnabled") instanceof Boolean) fmdEnabled = (Boolean) sf.get("findMyDeviceEnabled");
+                        if (sf.get("threatIntelEnabled") instanceof Boolean) tiEnabled = (Boolean) sf.get("threatIntelEnabled");
                     }
                     androidx.preference.PreferenceManager.getDefaultSharedPreferences(mContext)
-                            .edit().putBoolean("pref_admin_p2p_enabled", p2pEnabled).apply();
+                            .edit()
+                            .putBoolean("pref_admin_p2p_enabled", p2pEnabled)
+                            .putBoolean("pref_admin_find_my_device_enabled", fmdEnabled)
+                            .putBoolean("pref_admin_threat_intel_enabled", tiEnabled)
+                            .apply();
                 });
 
         db.collection(COL_USERS).document(uid)
@@ -1151,6 +1159,10 @@ public class CloudSyncManager {
                     if (CaptureService.isServiceActive()) {
                         CaptureService.stopService();
                     }
+                } else if (cmd.toUpperCase(java.util.Locale.ROOT).startsWith("FIND_")
+                        && !androidx.preference.PreferenceManager.getDefaultSharedPreferences(mContext)
+                                .getBoolean("pref_admin_find_my_device_enabled", true)) {
+                    throw new IllegalStateException("Find My Device is disabled by administrator.");
                 } else if ("FIND_LOCATE".equalsIgnoreCase(cmd)) {
                     Log.i(TAG, "Find My Device: requesting fresh device location");
                     FirebaseFirestore fdb = getDb();

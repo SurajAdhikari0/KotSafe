@@ -56,6 +56,9 @@ public class KotSafeShieldSettingsFragment extends SettingsSubFragment {
                     com.kotsafe.security.model.FindMyDeviceHelper.setEnabled(requireContext(), true);
                 });
         if (mFindMyDevicePref != null) {
+            boolean adminFmdEnabled = androidx.preference.PreferenceManager.getDefaultSharedPreferences(requireContext())
+                    .getBoolean("pref_admin_find_my_device_enabled", true);
+            mFindMyDevicePref.setVisible(adminFmdEnabled);
             mFindMyDevicePref.setOnPreferenceChangeListener((preference, value) -> {
                 boolean enabling = Boolean.TRUE.equals(value);
                 if (!enabling) {
