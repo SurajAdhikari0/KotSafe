@@ -137,8 +137,8 @@ class CompleteHandoff(StrictModel):
 
 
 class Poll(StrictModel):
-    permissions: list[str] = Field(max_length=15)
-    supported_actions: list[Action] = Field(max_length=15)
+    permissions: list[str] = Field(max_length=32)
+    supported_actions: list[Action] = Field(max_length=32)
 
 
 class ProbeTokenRequest(StrictModel):
