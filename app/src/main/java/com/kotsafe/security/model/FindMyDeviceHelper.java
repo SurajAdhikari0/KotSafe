@@ -150,20 +150,29 @@ public final class FindMyDeviceHelper {
             NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
             if (caps == null) return "Offline";
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
-                        == PackageManager.PERMISSION_GRANTED) {
-                    android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager)
-                            context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-                    if (wm != null && wm.getConnectionInfo() != null) {
-                        String ssid = wm.getConnectionInfo().getSSID();
-                        if (ssid != null) {
-                            ssid = ssid.replaceAll("^\"|\"$", "");
-                            if (!ssid.isEmpty() && !"<unknown ssid>".equalsIgnoreCase(ssid)) {
-                                return "Wi-Fi (" + ssid + ")";
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager)
+                        context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                String ssid = null;
+                String ip = null;
+                if (wm != null && wm.getConnectionInfo() != null) {
+                    int ipInt = wm.getConnectionInfo().getIpAddress();
+                    if (ipInt != 0) {
+                        ip = android.text.format.Formatter.formatIpAddress(ipInt);
+                    }
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+                            == PackageManager.PERMISSION_GRANTED) {
+                        String rawSsid = wm.getConnectionInfo().getSSID();
+                        if (rawSsid != null) {
+                            rawSsid = rawSsid.replaceAll("^\"|\"$", "");
+                            if (!rawSsid.isEmpty() && !"<unknown ssid>".equalsIgnoreCase(rawSsid)) {
+                                ssid = rawSsid;
                             }
                         }
                     }
                 }
+                if (ssid != null && ip != null) return "Wi-Fi (" + ssid + ", " + ip + ")";
+                if (ssid != null) return "Wi-Fi (" + ssid + ")";
+                if (ip != null) return "Wi-Fi (" + ip + ")";
                 return "Wi-Fi";
             }
             if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "Cellular";
