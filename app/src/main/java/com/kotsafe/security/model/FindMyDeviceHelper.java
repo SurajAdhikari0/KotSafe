@@ -108,21 +108,20 @@ public final class FindMyDeviceHelper {
         try {
             LocationManager lm = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
             if (lm == null) return;
-            String provider = lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
-                    ? LocationManager.GPS_PROVIDER
-                    : (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ? LocationManager.NETWORK_PROVIDER : null);
-            if (provider == null) return;
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                lm.getCurrentLocation(provider, null, ContextCompat.getMainExecutor(context), loc -> {
-                    if (loc != null) {
-                        Map<String, Object> updated = buildStatusPayload(context);
-                        updated.put("lat", loc.getLatitude());
-                        updated.put("lon", loc.getLongitude());
-                        updated.put("accuracyMeters", loc.getAccuracy());
-                        updated.put("locationTime", loc.getTime());
-                        onReady.accept(updated);
-                    }
-                });
+                for (String p : new String[]{LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER}) {
+                    if (!lm.isProviderEnabled(p)) continue;
+                    lm.getCurrentLocation(p, null, ContextCompat.getMainExecutor(context), loc -> {
+                        if (loc != null) {
+                            Map<String, Object> updated = buildStatusPayload(context);
+                            updated.put("lat", loc.getLatitude());
+                            updated.put("lon", loc.getLongitude());
+                            updated.put("accuracyMeters", loc.getAccuracy());
+                            updated.put("locationTime", loc.getTime());
+                            onReady.accept(updated);
+                        }
+                    });
+                }
             }
         } catch (Exception e) {
             Log.w(TAG, "Fresh location request failed: " + e.getMessage());
