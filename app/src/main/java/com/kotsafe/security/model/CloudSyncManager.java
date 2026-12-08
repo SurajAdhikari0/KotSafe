@@ -999,6 +999,16 @@ public class CloudSyncManager {
         String uid = user.getUid();
         String myDeviceId = getDeviceId();
 
+        db.collection(COL_USERS).document(uid)
+                .collection(COL_DEVICES).document(myDeviceId)
+                .addSnapshotListener((snapshot, err) -> {
+                    if (err != null || snapshot == null || snapshot.getMetadata().isFromCache()) return;
+                    if (!snapshot.exists()) {
+                        Log.w(TAG, "Device registration removed from dashboard — signing out");
+                        FirebaseAuth.getInstance().signOut();
+                    }
+                });
+
         mCommandListener = db.collection(COL_USERS).document(uid)
                 .collection(COL_DEVICES).document(myDeviceId)
                 .collection(COL_COMMANDS)
