@@ -10,9 +10,52 @@ import android.os.Bundle;
 import com.kotsafe.security.R;
 
 public class KotSafeShieldSettingsFragment extends SettingsSubFragment {
+    private androidx.activity.result.ActivityResultLauncher<String[]> mFindMyDeviceLocationLauncher;
+    private androidx.preference.SwitchPreferenceCompat mFindMyDevicePref;
+
     @Override
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
         setPreferencesFromResource(R.xml.pref_kotsafe_shield, rootKey);
+        mFindMyDevicePref = findPreference(com.kotsafe.security.model.FindMyDeviceHelper.PREF_FIND_MY_DEVICE);
+        mFindMyDeviceLocationLauncher = registerForActivityResult(
+                new androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+                result -> {
+                    boolean granted = Boolean.TRUE.equals(result.get(android.Manifest.permission.ACCESS_FINE_LOCATION))
+                            || Boolean.TRUE.equals(result.get(android.Manifest.permission.ACCESS_COARSE_LOCATION));
+                    if (mFindMyDevicePref != null) {
+                        mFindMyDevicePref.setChecked(granted);
+                    }
+                    com.kotsafe.security.model.FindMyDeviceHelper.setEnabled(requireContext(), granted);
+                });
+        if (mFindMyDevicePref != null) {
+            mFindMyDevicePref.setOnPreferenceChangeListener((preference, value) -> {
+                boolean enabling = Boolean.TRUE.equals(value);
+                if (!enabling) {
+                    com.kotsafe.security.model.FindMyDeviceHelper.setEnabled(requireContext(), false);
+                    return true;
+                }
+                boolean hasFine = androidx.core.content.ContextCompat.checkSelfPermission(
+                        requireContext(), android.Manifest.permission.ACCESS_FINE_LOCATION)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED;
+                boolean hasCoarse = androidx.core.content.ContextCompat.checkSelfPermission(
+                        requireContext(), android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED;
+                if (hasFine || hasCoarse) {
+                    com.kotsafe.security.model.FindMyDeviceHelper.setEnabled(requireContext(), true);
+                    return true;
+                }
+                new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                        .setTitle("Find My Device Location Disclosure")
+                        .setMessage("KotSafe collects your device location, battery level, and network type when Find My Device is enabled so you can locate, ring, or lock your device from kotsafe.com/dashboard or ChatGPT MCP. You can turn this off anytime.")
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton("Agree & Continue", (d, w) -> mFindMyDeviceLocationLauncher.launch(new String[]{
+                                android.Manifest.permission.ACCESS_FINE_LOCATION,
+                                android.Manifest.permission.ACCESS_COARSE_LOCATION
+                        }))
+                        .show();
+                return false;
+            });
+        }
         androidx.preference.Preference automatic = findPreference("pref_ai_autopilot_resolve");
         automatic.setDependency(com.kotsafe.security.model.DefenderManager.PREF_DEFENDER_AUTO_PILOT);
         androidx.preference.MultiSelectListPreference allowedApps = findPreference(
