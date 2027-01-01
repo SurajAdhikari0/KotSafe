@@ -29,6 +29,10 @@ public class DeviceSecurityEngine {
     private static final String TAG = "DeviceSecurityEngine";
 
     public static class DevicePosture {
+        public int unresolvedHigh;
+        public int reviewedDrift;
+        public boolean alertCoverage = true;
+        public Integer recentScanScore;
         public int overallScore = 100; // 0-100
         public String postureGrade = "GOOD"; // EXCELLENT, GOOD, FAIR, AT_RISK
         public String securityPatchDate = "Unknown";
@@ -49,7 +53,7 @@ public class DeviceSecurityEngine {
 
     public static DevicePosture evaluate(Context context) {
         DevicePosture posture = new DevicePosture();
-        if (context == null) return posture;
+        if (context == null) { posture.overallScore = 0; posture.postureGrade = "UNKNOWN"; posture.alertCoverage = false; return posture; }
 
         int score = 100;
 
@@ -227,6 +231,37 @@ public class DeviceSecurityEngine {
         // 8. Phase 3 Deep Stalkerware & Privilege-Chain Audit
         score -= auditStalkerwareAndPrivilegeChains(context, posture);
 
+        try {
+            AlertStore store = AlertStore.getInstance(context);
+            if (!store.isHistoryReadable()) throw new IllegalStateException("Unreadable alert history");
+            for (AlertRecord alert : store.getAll()) {
+                if (alert.isResolved() || alert.severity != AlertRecord.Severity.HIGH) continue;
+                if (SocReview.currentSeverity(context, alert) == AlertRecord.Severity.HIGH)
+                    posture.unresolvedHigh++;
+                else posture.reviewedDrift++;
+            }
+            if (posture.unresolvedHigh > 0) {
+                score = Math.min(score, 49);
+                posture.riskWarnings.add("Unresolved high priority alerts (" + posture.unresolvedHigh + ")");
+            }
+        } catch (RuntimeException unavailable) {
+            posture.alertCoverage = false;
+            score = Math.min(score, 74);
+            posture.riskWarnings.add("Alert history unavailable");
+        }
+        try {
+            ScanReportEntry recent = ScanReportDbHelper.getInstance(context).getLatestValidAssessment();
+            long age = recent == null ? -1 : System.currentTimeMillis() - recent.timestamp;
+            if (recent != null && age >= 0 && age <= 7L * 86400000L
+                    && (recent.packagesScanned > 0 || recent.storageScanned > 0 || recent.splitsScanned > 0))
+                posture.recentScanScore = recent.securityScore;
+        } catch (RuntimeException unavailable) { /* stays unknown */ }
+        if (posture.recentScanScore == null) {
+            score = Math.min(score, 89);
+            posture.riskWarnings.add("No verified scan coverage in the past seven days");
+        } else {
+            score = Math.min(score, posture.recentScanScore);
+        }
         posture.overallScore = Math.max(10, Math.min(100, score));
 
         if (posture.overallScore >= 90) {

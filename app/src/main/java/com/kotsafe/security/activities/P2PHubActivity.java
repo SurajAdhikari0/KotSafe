@@ -38,6 +38,10 @@ import com.kotsafe.security.R;
 import com.kotsafe.security.Utils;
 import com.kotsafe.security.activities.prefs.P2PAppRoutingActivity;
 import com.kotsafe.security.activities.prefs.SettingsActivity;
+import com.kotsafe.security.ai.ChatGptAccessSettings;
+import com.kotsafe.security.ai.ChatGptDeviceAgent;
+import com.kotsafe.security.ai.ChatGptDeviceSession;
+import com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment;
 import com.kotsafe.security.fragments.prefs.P2PExitNodeSettings;
 import com.kotsafe.security.model.CaptureSettings;
 import com.kotsafe.security.model.GeofenceAccessPolicy;
@@ -81,6 +85,13 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     private View mBtnRegenerateQr;
     private SwitchCompat mSwitchHostLowBattery;
     private SwitchCompat mSwitchHostWifiOnly;
+    private SwitchCompat mSwitchHostAllowSameAccount;
+    private TextView mTvHostMcpBadge;
+    private TextView mTvHostMcpSummary;
+    private com.google.android.material.button.MaterialButton mBtnHostMcpLink;
+    private View mBtnHostMcpManage;
+    private boolean mHostMcpEnrolling = false;
+    private boolean mHostMcpChecking = false;
 
     // Client Views
     private SwitchCompat mSwitchClient;
@@ -101,6 +112,7 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     private com.google.firebase.firestore.ListenerRegistration mSameAccountDiscoveryReg;
     private String mDiscoveredBundle;
     private String mDiscoveredModel;
+    private final java.util.List<com.kotsafe.security.model.CloudSyncManager.DiscoveredExitNode> mDiscoveredNodes = new java.util.ArrayList<>();
 
     // Client Telemetry HUD
     private View mLayoutClientTelemetryHud;
@@ -191,13 +203,19 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         initViews();
         setupModeSwitcher();
         setupHostMode();
+        setupHostMcpCard();
         setupClientMode();
         setupUtilities();
+        ChatGptDeviceAgent.checkIns().observe(this, check -> {
+            mHostMcpChecking = false;
+            updateHostMcpUI();
+        });
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        ChatGptDeviceAgent.resume(this);
         GatewayTelemetry.getInstance().addListener(this);
         if (mPrefs.getBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false)) {
             ensureClientRelayLoopbackRunning();
@@ -205,12 +223,14 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         }
         startSameAccountDiscovery();
         updateHostUI();
+        updateHostMcpUI();
         updateClientUI();
         updateTelemetryUI();
     }
 
     @Override
     protected void onPause() {
+        ChatGptDeviceAgent.pause(this);
         super.onPause();
         GatewayTelemetry.getInstance().removeListener(this);
         stopSameAccountDiscovery();
@@ -228,6 +248,8 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     }
 
     private void initViews() {
+        findViewById(R.id.relay_protection_status).setOnClickListener(v ->
+                com.kotsafe.security.p2p.RelayPolicy.choose(this, this::updateTelemetryUI));
         mTabHost = findViewById(R.id.tab_host_mode);
         mTabClient = findViewById(R.id.tab_client_mode);
         mTvTabHostTitle = findViewById(R.id.tv_tab_host_title);
@@ -244,6 +266,11 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         mBtnRegenerateQr = findViewById(R.id.btn_regenerate_qr);
         mSwitchHostLowBattery = findViewById(R.id.switch_host_low_battery);
         mSwitchHostWifiOnly = findViewById(R.id.switch_host_wifi_only);
+        mSwitchHostAllowSameAccount = findViewById(R.id.switch_host_allow_same_account);
+        mTvHostMcpBadge = findViewById(R.id.tv_host_mcp_badge);
+        mTvHostMcpSummary = findViewById(R.id.tv_host_mcp_summary);
+        mBtnHostMcpLink = findViewById(R.id.btn_host_mcp_link);
+        mBtnHostMcpManage = findViewById(R.id.btn_host_mcp_manage);
         mLayoutHostShareGps = findViewById(R.id.layout_host_share_gps);
         mSwitchHostShareGps = findViewById(R.id.switch_host_share_gps);
         if (mLayoutHostShareGps != null) {
@@ -406,6 +433,33 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
             });
         }
 
+        if (mSwitchHostAllowSameAccount != null) {
+            mSwitchHostAllowSameAccount.setChecked(
+                    mPrefs.getBoolean(GatewayPreferenceKeys.HOST_ALLOW_SAME_ACCOUNT, false));
+            mSwitchHostAllowSameAccount.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (!buttonView.isPressed() || mBindingUi) return;
+                if (isChecked && !KotSafeUserManager.isUserAuthenticated(this)) {
+                    mBindingUi = true;
+                    buttonView.setChecked(false);
+                    mBindingUi = false;
+                    KotSafeUserManager.redirectToLoginWithNotice(this, "Same-Account Exit Node");
+                    return;
+                }
+                mPrefs.edit().putBoolean(GatewayPreferenceKeys.HOST_ALLOW_SAME_ACCOUNT, isChecked).apply();
+                if (isChecked) {
+                    String hostUri = mPrefs.getString(GatewayPreferenceKeys.HOST_PAIRING_BUNDLE, "");
+                    if (hostUri.isEmpty() && mHostBundle != null) {
+                        hostUri = mHostBundle.toQrUri();
+                    }
+                    com.kotsafe.security.p2p.SameAccountExitNodeClient.syncIfOptedInAsync(this, hostUri);
+                    Toast.makeText(this, "Signed-in devices on your account can claim this exit node while running", Toast.LENGTH_SHORT).show();
+                } else {
+                    com.kotsafe.security.p2p.SameAccountExitNodeClient.removeAsync(this);
+                    Toast.makeText(this, "Same-account auto-link disabled", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
         if (mSwitchHostShareGps != null) {
             boolean isFullPower = ExitNodeGpsRouter.isFullPowerEdition();
             if (!isFullPower) {
@@ -467,7 +521,7 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
                     .apply();
         }
 
-        if (mHostBundle != null) {
+        if (mHostBundle != null && !mPrefs.getBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false)) {
             CustomHttpProvider.configureCipher(mHostBundle.room, mHostBundle.pairingSecret);
         }
 
@@ -563,6 +617,150 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
         }
 
         mTvActiveClientsCount.setText("Active Connected Devices: " + activeClients);
+        updateHostMcpUI();
+    }
+
+    private void setupHostMcpCard() {
+        if (mBtnHostMcpManage != null) {
+            mBtnHostMcpManage.setOnClickListener(v -> {
+                Intent intent = new Intent(this, SettingsActivity.class);
+                intent.putExtra(SettingsActivity.TARGET_PREF_EXTRA, "chatgpt_settings");
+                startActivity(intent);
+            });
+        }
+        if (mBtnHostMcpLink != null) {
+            mBtnHostMcpLink.setOnClickListener(v -> onHostMcpPrimaryClicked());
+        }
+    }
+
+    private ChatGptDeviceAgent.LinkState resolveHostMcpState(ChatGptDeviceSession session, String deviceId) {
+        if (!session.isPaired()) return ChatGptDeviceAgent.LinkState.RECONNECT;
+        if (mHostMcpChecking) return null;
+        ChatGptDeviceAgent.CheckIn check = ChatGptDeviceAgent.checkIns().getValue();
+        if (check == null || !deviceId.equals(check.deviceId)) return null;
+        if (check.state == ChatGptDeviceAgent.LinkState.CONNECTED
+                && System.currentTimeMillis() - check.lastSuccess > 75000L) {
+            return ChatGptDeviceAgent.LinkState.RETRY;
+        }
+        return check.state;
+    }
+
+    private void onHostMcpPrimaryClicked() {
+        if (!ChatGptDeviceSession.isConfigured()) {
+            Intent intent = new Intent(this, SettingsActivity.class);
+            intent.putExtra(SettingsActivity.TARGET_PREF_EXTRA, "chatgpt_settings");
+            startActivity(intent);
+            return;
+        }
+        ChatGptDeviceSession session = new ChatGptDeviceSession(this);
+        String deviceId = session.enrolledId();
+        ChatGptDeviceAgent.LinkState state = deviceId == null ? null : resolveHostMcpState(session, deviceId);
+        if (deviceId != null && (state == ChatGptDeviceAgent.LinkState.CONNECTED
+                || state == ChatGptDeviceAgent.LinkState.RETRY)) {
+            mHostMcpChecking = true;
+            updateHostMcpUI();
+            ChatGptDeviceAgent.refresh();
+            return;
+        }
+        if (!KotSafeUserManager.isUserAuthenticated(this)) {
+            KotSafeUserManager.redirectToLoginWithNotice(this, getString(R.string.chatgpt_host_card_title));
+            return;
+        }
+        boolean reconnect = deviceId != null;
+        ChatGptSettingsFragment.showBetaConsentDialog(this, () -> startHostMcpEnroll(reconnect));
+    }
+
+    private void startHostMcpEnroll(boolean reconnect) {
+        if (mHostMcpEnrolling) return;
+        mHostMcpEnrolling = true;
+        updateHostMcpUI();
+        ChatGptAccessSettings access = new ChatGptAccessSettings(this);
+        java.util.EnumSet<ChatGptAccessSettings.Capability> caps = java.util.EnumSet.noneOf(ChatGptAccessSettings.Capability.class);
+        if (reconnect) {
+            for (ChatGptAccessSettings.Capability cap : ChatGptAccessSettings.Capability.values()) {
+                if (access.isSelected(cap)) caps.add(cap);
+            }
+        }
+        if (caps.isEmpty()) {
+            caps = ChatGptDeviceAgent.defaultExitNodeCapabilities();
+        }
+        String deviceName = Build.MODEL != null && !Build.MODEL.trim().isEmpty()
+                ? Build.MODEL.trim() : "KotSafe Android";
+        ChatGptDeviceAgent.selfEnroll(getApplicationContext(), deviceName, caps, reconnect, success -> {
+            mHostMcpEnrolling = false;
+            if (isFinishing() || isDestroyed()) return;
+            if (success) {
+                mHostMcpChecking = true;
+                ChatGptDeviceAgent.resume(this);
+                ChatGptDeviceAgent.refresh();
+                Toast.makeText(this, R.string.chatgpt_paired, Toast.LENGTH_SHORT).show();
+            } else {
+                String err = ChatGptDeviceAgent.getDiagnostics(this).lastError;
+                String msg = (err != null && !err.isEmpty())
+                        ? getString(R.string.chatgpt_pair_failed) + " (" + err + ")"
+                        : getString(R.string.chatgpt_pair_failed);
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            }
+            updateHostMcpUI();
+        });
+    }
+
+    private void updateHostMcpUI() {
+        if (mTvHostMcpBadge == null || mTvHostMcpSummary == null || mBtnHostMcpLink == null) return;
+        ChatGptDeviceSession session = new ChatGptDeviceSession(this);
+        ChatGptAccessSettings access = new ChatGptAccessSettings(this);
+        String deviceId = session.enrolledId();
+        ChatGptDeviceAgent.LinkState state = deviceId == null ? null : resolveHostMcpState(session, deviceId);
+
+        if (!ChatGptDeviceSession.isConfigured() && deviceId == null) {
+            mTvHostMcpBadge.setText(R.string.chatgpt_badge_unavailable);
+            mTvHostMcpBadge.setTextColor(Color.parseColor("#94A3B8"));
+            mTvHostMcpSummary.setText(R.string.chatgpt_host_summary_unconfigured);
+            mBtnHostMcpLink.setText(R.string.chatgpt_host_btn_manage);
+            mBtnHostMcpLink.setEnabled(true);
+        } else if (mHostMcpEnrolling || (deviceId != null && state == null)) {
+            mTvHostMcpBadge.setText(R.string.chatgpt_badge_checking);
+            mTvHostMcpBadge.setTextColor(Color.parseColor("#38BDF8"));
+            mTvHostMcpSummary.setText(R.string.chatgpt_verifying);
+            mBtnHostMcpLink.setText(R.string.chatgpt_badge_checking);
+            mBtnHostMcpLink.setEnabled(false);
+        } else if (state == ChatGptDeviceAgent.LinkState.CONNECTED) {
+            ChatGptDeviceAgent.CheckIn check = ChatGptDeviceAgent.checkIns().getValue();
+            long ts = check != null ? check.lastSuccess : System.currentTimeMillis();
+            String when = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(new java.util.Date(ts));
+            mTvHostMcpBadge.setText(R.string.chatgpt_badge_connected);
+            mTvHostMcpBadge.setTextColor(Color.parseColor("#00E676"));
+            mTvHostMcpSummary.setText(getString(R.string.chatgpt_host_summary_connected,
+                    access.selectedCount(), ChatGptAccessSettings.Capability.values().length, when));
+            mBtnHostMcpLink.setText(R.string.chatgpt_check_now);
+            mBtnHostMcpLink.setEnabled(true);
+        } else if (state == ChatGptDeviceAgent.LinkState.RECONNECT) {
+            mTvHostMcpBadge.setText(R.string.chatgpt_badge_reconnect);
+            mTvHostMcpBadge.setTextColor(Color.parseColor("#F59E0B"));
+            mTvHostMcpSummary.setText(R.string.chatgpt_host_summary_reconnect);
+            mBtnHostMcpLink.setText(R.string.chatgpt_reconnect);
+            mBtnHostMcpLink.setEnabled(true);
+        } else if (state == ChatGptDeviceAgent.LinkState.RETRY) {
+            String err = ChatGptDeviceAgent.getDiagnostics(this).lastError;
+            mTvHostMcpBadge.setText(R.string.chatgpt_badge_retry);
+            mTvHostMcpBadge.setTextColor(Color.parseColor("#F59E0B"));
+            mTvHostMcpSummary.setText(getString(R.string.chatgpt_host_summary_retry,
+                    (err != null && !err.isEmpty()) ? err : "offline"));
+            mBtnHostMcpLink.setText(R.string.chatgpt_retry);
+            mBtnHostMcpLink.setEnabled(true);
+        } else if (!KotSafeUserManager.isUserAuthenticated(this)) {
+            mTvHostMcpBadge.setText(R.string.chatgpt_host_badge_unlinked);
+            mTvHostMcpBadge.setTextColor(Color.parseColor("#94A3B8"));
+            mTvHostMcpSummary.setText(R.string.chatgpt_host_summary_signed_out);
+            mBtnHostMcpLink.setText(R.string.chatgpt_host_btn_link);
+            mBtnHostMcpLink.setEnabled(true);
+        } else {
+            mTvHostMcpBadge.setText(R.string.chatgpt_host_badge_unlinked);
+            mTvHostMcpBadge.setTextColor(Color.parseColor("#38BDF8"));
+            mTvHostMcpSummary.setText(R.string.chatgpt_host_summary_unlinked);
+            mBtnHostMcpLink.setText(R.string.chatgpt_host_btn_link);
+            mBtnHostMcpLink.setEnabled(true);
+        }
     }
 
     private static final int REQUEST_VPN_PERMISSION = 9812;
@@ -861,7 +1059,6 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
                 .putBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, true)
                 .putString(GatewayPreferenceKeys.APP_ROUTING_MODE, "all")
                 .apply();
-        ensureClientRelayLoopbackRunning();
         applySocks5Redirection();
         ensureVpnServiceRunning();
         Toast.makeText(this, "🛡️ Connected to P2P Exit Gateway!", Toast.LENGTH_SHORT).show();
@@ -1015,7 +1212,8 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
                 mBtnEditProfileName.setVisibility(View.VISIBLE);
             }
             if (mBtnSwitchNodePool != null) {
-                mBtnSwitchNodePool.setVisibility(GatewayProfileManager.getProfiles(this).size() > 1 ? View.VISIBLE : View.GONE);
+                int savedCount = GatewayProfileManager.getProfiles(this).size();
+                mBtnSwitchNodePool.setVisibility(savedCount > 1 || mDiscoveredNodes.size() > 1 ? View.VISIBLE : View.GONE);
             }
             if (clientOn) {
                 mTvClientStatusBadge.setText("🟢 ACTIVE ROUTE");
@@ -1059,7 +1257,7 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
 
         if (mCardTimezoneAdvisory != null) {
             if (clientOn) {
-                String exitCountry = mPrefs.getString("p2p_last_egress_country", "IN");
+                String exitCountry = mPrefs.getString("p2p_last_egress_country", "");
                 com.kotsafe.security.p2p.TimezoneSentinel.TimezoneAudit tzAudit =
                         com.kotsafe.security.p2p.TimezoneSentinel.auditTimezone(exitCountry);
                 if (tzAudit.isMismatch) {
@@ -1082,6 +1280,8 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     }
 
     private void updateTelemetryUI() {
+        TextView status = findViewById(R.id.relay_protection_status);
+        status.setText("Configure protection  ›\n" + CustomHttpProvider.relayProtection());
         boolean clientOn = mPrefs.getBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false);
         if (mLayoutClientTelemetryHud == null) return;
 
@@ -1115,11 +1315,14 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
 
             // Transport Mode
             if (mTvClientTransport != null) {
-                if (telemetry.isDirectP2PActive()) {
+                if (CustomHttpProvider.hybridDirectActive()) {
+                    mTvClientTransport.setText("Hybrid TLS • Direct UDP");
+                    mTvClientTransport.setTextColor(Color.parseColor("#00E676"));
+                } else if (com.kotsafe.security.p2p.RelayPolicy.standard() && telemetry.isDirectP2PActive()) {
                     mTvClientTransport.setText("⚡ Direct P2P UDP");
                     mTvClientTransport.setTextColor(Color.parseColor("#00E676"));
                 } else {
-                    mTvClientTransport.setText("🔒 Encrypted Relay");
+                    mTvClientTransport.setText(com.kotsafe.security.p2p.RelayPolicy.udpEnabled() ? "Direct preferred • see status" : "Paired relay");
                     mTvClientTransport.setTextColor(Color.parseColor("#38BDF8"));
                 }
             }
@@ -1184,8 +1387,16 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
 
     private void showNodePoolDialog() {
         java.util.List<GatewayProfile> profiles = GatewayProfileManager.getProfiles(this);
+        if (profiles.size() <= 1 && mDiscoveredNodes.size() > 1) {
+            showDiscoveredNodePicker();
+            return;
+        }
         if (profiles.isEmpty()) {
-            Toast.makeText(this, "No paired exit nodes in pool", Toast.LENGTH_SHORT).show();
+            if (!mDiscoveredNodes.isEmpty()) {
+                showDiscoveredNodePicker();
+            } else {
+                Toast.makeText(this, "No paired exit nodes in pool", Toast.LENGTH_SHORT).show();
+            }
             return;
         }
         GatewayProfile active = GatewayProfileManager.getActiveProfile(this);
@@ -1207,13 +1418,51 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
                         Toast.makeText(this, "⚠️ Cannot connect to restricted jurisdiction (" + selected.countryCode + ")", Toast.LENGTH_LONG).show();
                         return;
                     }
+                    try {
+                        SecurePairingBundle parsed = SecurePairingBundle.parse(selected.pairingBundle);
+                        String token = "client_" + parsed.room;
+                        mPrefs.edit()
+                                .putString(GatewayPreferenceKeys.PAIRING_BUNDLE, selected.pairingBundle)
+                                .putString(Prefs.PREF_P2P_BACKEND_PAIRING, token)
+                                .apply();
+                        CustomHttpProvider.configureCipher(parsed.room, parsed.pairingSecret);
+                    } catch (Exception e) {
+                        Toast.makeText(this, "Invalid exit node profile: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    GatewayTelemetry.getInstance().resetHostGraceForSwitch();
                     GatewayProfileManager.setActiveProfile(this, selected);
                     dialog.dismiss();
                     updateClientUI();
                     if (mPrefs.getBoolean(GatewayPreferenceKeys.CLIENT_ENABLED, false)) {
                         enableClientMode();
                     }
-                    Toast.makeText(this, "Switched route to " + selected.name + " (" + selected.countryCode + ")", Toast.LENGTH_SHORT).show();
+                    String ccSuffix = (selected.countryCode != null && !selected.countryCode.isEmpty())
+                            ? " (" + selected.countryCode + ")" : "";
+                    Toast.makeText(this, "Switched route to " + selected.name + ccSuffix, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void showDiscoveredNodePicker() {
+        if (mDiscoveredNodes.isEmpty()) {
+            Toast.makeText(this, "No online exit nodes found on your account", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] labels = new String[mDiscoveredNodes.size()];
+        for (int i = 0; i < mDiscoveredNodes.size(); i++) {
+            com.kotsafe.security.model.CloudSyncManager.DiscoveredExitNode n = mDiscoveredNodes.get(i);
+            StringBuilder sb = new StringBuilder(n.model);
+            if (!n.countryCode.isEmpty()) sb.append(" (").append(n.countryCode).append(")");
+            if (!n.exitIp.isEmpty()) sb.append(" • ").append(n.exitIp);
+            labels[i] = sb.toString();
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("⚡ Select Exit Node")
+                .setItems(labels, (dialog, which) -> {
+                    com.kotsafe.security.model.CloudSyncManager.DiscoveredExitNode chosen = mDiscoveredNodes.get(which);
+                    connectDiscoveredNode(chosen.model, chosen.pairingBundle);
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
@@ -1227,27 +1476,77 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
                     public void onDiscovered(String deviceId, String model, String pairingBundle, String exitIp) {
                         mDiscoveredBundle = pairingBundle;
                         mDiscoveredModel = model;
-                        if (mCardClientAutoDiscovered != null) {
-                            mCardClientAutoDiscovered.setVisibility(View.VISIBLE);
+                        if (mDiscoveredNodes.isEmpty()) {
+                            mDiscoveredNodes.add(new com.kotsafe.security.model.CloudSyncManager.DiscoveredExitNode(
+                                    deviceId, model, pairingBundle, exitIp, ""));
                         }
-                        if (mTvDiscoveredDeviceName != null) {
-                            mTvDiscoveredDeviceName.setText(model + " (Online Exit Node)");
+                        renderDiscoveredNodesCard();
+                    }
+
+                    @Override
+                    public void onDiscoveredAll(java.util.List<com.kotsafe.security.model.CloudSyncManager.DiscoveredExitNode> nodes) {
+                        mDiscoveredNodes.clear();
+                        if (nodes != null) mDiscoveredNodes.addAll(nodes);
+                        if (!mDiscoveredNodes.isEmpty()) {
+                            mDiscoveredBundle = mDiscoveredNodes.get(0).pairingBundle;
+                            mDiscoveredModel = mDiscoveredNodes.get(0).model;
                         }
-                        if (mTvDiscoveredDeviceSubtext != null) {
-                            String sub = "Online on your account" + (exitIp != null && !exitIp.isEmpty() ? " • IP: " + exitIp : "") + ". Tap below to connect without scanning QR.";
-                            mTvDiscoveredDeviceSubtext.setText(sub);
-                        }
+                        renderDiscoveredNodesCard();
                     }
 
                     @Override
                     public void onDiscoveryCleared() {
                         mDiscoveredBundle = null;
                         mDiscoveredModel = null;
+                        mDiscoveredNodes.clear();
                         if (mCardClientAutoDiscovered != null) {
                             mCardClientAutoDiscovered.setVisibility(View.GONE);
                         }
+                        updateClientUI();
                     }
                 });
+    }
+
+    private void renderDiscoveredNodesCard() {
+        if (mDiscoveredNodes.isEmpty()) {
+            if (mCardClientAutoDiscovered != null) mCardClientAutoDiscovered.setVisibility(View.GONE);
+            return;
+        }
+        if (mCardClientAutoDiscovered != null) {
+            mCardClientAutoDiscovered.setVisibility(View.VISIBLE);
+        }
+        if (mDiscoveredNodes.size() == 1) {
+            com.kotsafe.security.model.CloudSyncManager.DiscoveredExitNode node = mDiscoveredNodes.get(0);
+            if (mTvDiscoveredDeviceName != null) {
+                mTvDiscoveredDeviceName.setText(node.model + " (Online Exit Node)");
+            }
+            if (mTvDiscoveredDeviceSubtext != null) {
+                String sub = "Online on your account" + (!node.exitIp.isEmpty() ? " • IP: " + node.exitIp : "") + ". Tap below to connect without scanning QR.";
+                mTvDiscoveredDeviceSubtext.setText(sub);
+            }
+            if (mBtnAutoDiscoverConnect instanceof android.widget.TextView) {
+                ((android.widget.TextView) mBtnAutoDiscoverConnect).setText("⚡ 1-Tap Connect");
+            }
+        } else {
+            StringBuilder names = new StringBuilder();
+            for (int i = 0; i < mDiscoveredNodes.size(); i++) {
+                if (i > 0) names.append(", ");
+                names.append(mDiscoveredNodes.get(i).model);
+            }
+            if (mTvDiscoveredDeviceName != null) {
+                mTvDiscoveredDeviceName.setText(mDiscoveredNodes.size() + " Exit Nodes Online");
+            }
+            if (mTvDiscoveredDeviceSubtext != null) {
+                mTvDiscoveredDeviceSubtext.setText(names + " — tap below to choose which exit node to use.");
+            }
+            if (mBtnAutoDiscoverConnect instanceof android.widget.TextView) {
+                ((android.widget.TextView) mBtnAutoDiscoverConnect).setText("⚡ Choose Exit Node (" + mDiscoveredNodes.size() + ")");
+            }
+        }
+        if (mBtnSwitchNodePool != null) {
+            int savedCount = GatewayProfileManager.getProfiles(this).size();
+            mBtnSwitchNodePool.setVisibility(savedCount > 1 || mDiscoveredNodes.size() > 1 ? View.VISIBLE : View.GONE);
+        }
     }
 
     private void stopSameAccountDiscovery() {
@@ -1260,13 +1559,26 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
     }
 
     private void handleAutoDiscoverConnect() {
-        if (mDiscoveredBundle == null || mDiscoveredBundle.isEmpty()) {
+        if (mDiscoveredNodes.size() > 1) {
+            showDiscoveredNodePicker();
+            return;
+        }
+        if (mDiscoveredNodes.size() == 1) {
+            com.kotsafe.security.model.CloudSyncManager.DiscoveredExitNode only = mDiscoveredNodes.get(0);
+            connectDiscoveredNode(only.model, only.pairingBundle);
+            return;
+        }
+        connectDiscoveredNode(mDiscoveredModel, mDiscoveredBundle);
+    }
+
+    private void connectDiscoveredNode(String modelName, String pairingBundle) {
+        if (pairingBundle == null || pairingBundle.isEmpty()) {
             Toast.makeText(this, "Auto-discovered node is no longer available", Toast.LENGTH_SHORT).show();
             return;
         }
 
         try {
-            SecurePairingBundle bundle = SecurePairingBundle.parse(mDiscoveredBundle);
+            SecurePairingBundle bundle = SecurePairingBundle.parse(pairingBundle);
             if (bundle == null || bundle.room == null || bundle.pairingSecret == null) {
                 Toast.makeText(this, "Invalid pairing bundle from discovered node", Toast.LENGTH_SHORT).show();
                 return;
@@ -1285,7 +1597,7 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
             }
 
             // Create profile with sanitized name (max 20 chars)
-            String rawName = (mDiscoveredModel != null && !mDiscoveredModel.isEmpty()) ? mDiscoveredModel : "KotSafe Node";
+            String rawName = (modelName != null && !modelName.isEmpty()) ? modelName : "KotSafe Node";
             String cleanName = rawName.replaceAll("[^a-zA-Z0-9 _.-]", "").trim();
             if (cleanName.length() > 20) {
                 cleanName = cleanName.substring(0, 20).trim();
@@ -1294,19 +1606,25 @@ public class P2PHubActivity extends BaseActivity implements GatewayTelemetry.Lis
                 cleanName = "My Exit Node";
             }
 
+            String backendToken = "client_" + bundle.room;
             String profileId = "auto_" + bundle.room;
             GatewayProfile profile = new GatewayProfile(
                     profileId,
                     cleanName,
-                    mDiscoveredBundle,
-                    "client_" + bundle.room,
+                    pairingBundle,
+                    backendToken,
                     System.currentTimeMillis()
             );
 
             GatewayProfileManager.saveProfile(this, profile);
             GatewayProfileManager.setActiveProfile(this, profile);
+            mPrefs.edit()
+                    .putString(GatewayPreferenceKeys.PAIRING_BUNDLE, pairingBundle)
+                    .putString(Prefs.PREF_P2P_BACKEND_PAIRING, backendToken)
+                    .apply();
 
             // Configure cipher & enable client mode
+            GatewayTelemetry.getInstance().resetHostGraceForSwitch();
             CustomHttpProvider.configureCipher(bundle.room, bundle.pairingSecret);
             enableClientMode();
             updateClientUI();

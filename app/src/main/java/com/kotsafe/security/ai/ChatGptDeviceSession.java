@@ -46,16 +46,28 @@ public final class ChatGptDeviceSession {
         return (SecretKey) store.getKey(ALIAS, null);
     }
 
+    static boolean shouldResetChoicesForAccount(String previousUid, String newUid, boolean resetRequested) {
+        if (resetRequested) return true;
+        return previousUid == null || previousUid.isEmpty() || newUid == null || !previousUid.equals(newUid);
+    }
+
     public synchronized void save(JSONObject response) throws Exception {
+        save(response, true);
+    }
+
+    public synchronized void save(JSONObject response, boolean resetChoices) throws Exception {
         String id = response.getString("device_id");
         String token = response.getString("device_token");
         long expiry = response.getLong("expires_at");
+        String currentUid = KotSafeUserManager.getUid(context);
         if (!isConfigured() || !KotSafeUserManager.isUserAuthenticated(context)
                 || !id.matches("[a-f0-9]{32}") || !token.matches("[A-Za-z0-9_-]{43}")
                 || expiry <= System.currentTimeMillis() / 1000L
                 || expiry > System.currentTimeMillis() / 1000L + 31L * 86400) {
             throw new IllegalStateException("Invalid device enrollment");
         }
+        String previousUid = prefs.getString("account_uid", "");
+        boolean mustReset = shouldResetChoicesForAccount(previousUid, currentUid, resetChoices);
         JSONObject payload = new JSONObject().put("device_id", id).put("token", token)
                 .put("expires_at", expiry).put("origin", BuildConfig.CHATGPT_CONNECTOR_URL);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
@@ -63,11 +75,13 @@ public final class ChatGptDeviceSession {
         String iv = Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP);
         String ciphertext = Base64.encodeToString(cipher.doFinal(payload.toString().getBytes(StandardCharsets.UTF_8)), Base64.NO_WRAP);
         if (!prefs.edit().putString("iv", iv).putString("ciphertext", ciphertext)
-                .putString("account_uid", KotSafeUserManager.getUid(context)).commit()) {
+                .putString("account_uid", currentUid).commit()) {
             throw new IllegalStateException("Cannot persist device enrollment");
         }
-        // A newly paired account starts with no local permission, even if another account used this phone.
-        new ChatGptAccessSettings(context).setAllSelected(false);
+        // Always wipe permissions on fresh pair or account switch; preserve local prefs on same-account renewal.
+        if (mustReset) {
+            new ChatGptAccessSettings(context).setAllSelected(false);
+        }
     }
 
     private synchronized JSONObject stored() throws Exception {

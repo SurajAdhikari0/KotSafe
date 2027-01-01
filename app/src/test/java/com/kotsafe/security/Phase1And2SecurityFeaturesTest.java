@@ -2,7 +2,6 @@ package com.kotsafe.security;
 
 import com.kotsafe.security.model.AppPrivacyScorecardEngine;
 import com.kotsafe.security.model.BeaconingAnomalyDetector;
-import com.kotsafe.security.model.QuantumSafeHandshake;
 
 import org.junit.Assert;
 import org.junit.Before;

@@ -122,3 +122,44 @@ def test_device_revocation_and_database_restart(env):
         with pytest.raises(Denied): other.device_token(d["device_token"])
         with pytest.raises(Denied): other.operation(env.principal(), op["operation_id"], 75)
     finally: other.close()
+
+
+def test_permission_map_matches_android_and_all_declared_actions():
+    import re
+    from pathlib import Path
+    from typing import get_args
+    from kotsafe_mcp.contracts import ACTION_CAPABILITY, Action
+    from kotsafe_mcp.server import TOOL_ARGUMENTS
+
+    project = Path(__file__).resolve().parents[3]
+    agent = project / "app/src/main/java/com/kotsafe/security/ai/ChatGptDeviceAgent.java"
+    android_permissions = re.findall(r'ACTIONS\.put\("(\w+)", Capability\.(\w+)\)', agent.read_text())
+    assert ACTION_CAPABILITY == {name: scope.lower() for name, scope in android_permissions}
+    assert set(ACTION_CAPABILITY) == set(get_args(Action))
+    assert set(ACTION_CAPABILITY) <= TOOL_ARGUMENTS.keys()
+
+
+def test_each_action_requires_its_scope_and_device_permission(env):
+    from kotsafe_mcp.contracts import ACTION_CAPABILITY, CAPABILITIES
+    for action, capability in ACTION_CAPABILITY.items():
+        device = env.pair(caps=(capability,), actions=(action,))["device_id"]
+        missing = sorted(CAPABILITIES - {capability})
+        with pytest.raises(Denied, match="OAuth scope"):
+            submit(env, device, action=action, principal=env.principal(
+                scopes=["kotsafe:" + other for other in missing]))
+        principal = env.principal(scopes=["kotsafe:" + capability])
+        env.store.poll(device, missing, [action])
+        with pytest.raises(Denied):
+            submit(env, device, action=action, principal=principal)
+        env.store.poll(device, [capability], [action])
+        assert submit(env, device, action=action, principal=principal)["status"] == "QUEUED"
+
+
+def test_old_mismatched_scope_cannot_deliver_or_return_data(env):
+    device = env.pair(caps=("reports", "diagnostics"), actions=("get_security_report",))["device_id"]
+    principal = env.principal(scopes=["kotsafe:reports", "kotsafe:diagnostics"])
+    op = submit(env, device, action="get_security_report", principal=principal)["operation_id"]
+    env.store.db.execute("UPDATE operations SET scope=? WHERE id=?", ("kotsafe:diagnostics", op))
+    assert env.store.poll(device, ["reports", "diagnostics"], ["get_security_report"])["command"] is None
+    with pytest.raises(Denied):
+        env.store.operation(principal, op, 75)

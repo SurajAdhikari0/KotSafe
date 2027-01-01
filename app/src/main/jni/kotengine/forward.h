@@ -2,6 +2,7 @@
 #define NETCAP_FORWARD_H
 
 #include <stdint.h>
+#include <poll.h>
 #include "conn_table.h"
 
 #ifdef __cplusplus
@@ -44,10 +45,16 @@ void netcap_forward_set_protect_cb(netcap_forward_engine_t *fwd,
 /* Links the parent capture_engine to record received reply packets and throughput */
 void netcap_forward_set_engine(netcap_forward_engine_t *fwd, void *engine);
 
-/* Configures SOCKS5 proxy redirection for outbound TCP connections.
+/* Configures SOCKS5 proxy redirection for outbound TCP connections and
+ * fail-closed DNS-over-TCP (port 53) forwarding for UDP DNS queries.
  * Set proxy_ip to NULL or proxy_port to 0 to disable proxy redirection. */
 void netcap_forward_set_socks5_proxy(netcap_forward_engine_t *fwd,
                                      const char *proxy_ip, uint16_t proxy_port);
+
+/* Configures the upstream public DNS resolver (IPv4 or IPv6 literal) used for
+ * port 53 traffic tunneled via SOCKS5. Falls back to 1.1.1.1 if unset or non-public. */
+void netcap_forward_set_socks5_dns_target(netcap_forward_engine_t *fwd,
+                                          const char *dns_ip);
 
 /* Handles one outbound IPv4/IPv6 UDP packet already parsed by
  * capture_engine.c. `ip_hdr_len` lets the caller pass the full packet so
@@ -80,6 +87,13 @@ int netcap_forward_handle_icmp(netcap_forward_engine_t *fwd,
  * writes any available reply packets back into the TUN fd. Call this
  * once per capture-loop iteration alongside the TUN read. */
 void netcap_forward_poll_replies(netcap_forward_engine_t *fwd);
+
+/* Populates pfds with active backend sockets (UDP/ICMP/DNS-over-SOCKS5/TCP)
+ * so the worker loop wakes immediately without fixed 5ms polling stalls.
+ * Returns the number of entries written (0..max_pfds). */
+uint32_t netcap_forward_collect_pollfds(netcap_forward_engine_t *fwd,
+                                        struct pollfd *pfds,
+                                        uint32_t max_pfds);
 
 /* Closes UDP and TCP backing sockets idle longer than idle_secs. Call on the
  * same periodic tick as conn_table's idle sweep. */

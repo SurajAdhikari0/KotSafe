@@ -211,6 +211,11 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
         if (intent != null && ACTION_RECONNECT_RELAY.equals(intent.getAction())) {
             Log.i(TAG, "Relay reconnect requested: republishing candidates on new relay");
             publishCandidatesToBackend(port);
+            String hostBundle = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.HOST_PAIRING_BUNDLE, "");
+            if (hostBundle.isEmpty()) {
+                hostBundle = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.PAIRING_BUNDLE, "");
+            }
+            com.kotsafe.security.p2p.SameAccountExitNodeClient.syncIfOptedInAsync(P2PExitNodeService.this, hostBundle);
             broadcastTelemetry();
             return START_STICKY;
         }
@@ -266,6 +271,11 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
                             }
 
                             @Override
+                            public void onHybridPacket(String streamId, byte[] payload) {
+                                com.kotsafe.security.model.backend.CustomHttpProvider.handleHybridPacket(streamId, payload, true);
+                            }
+
+                            @Override
                             public void onDirectDataReceived(String streamId, byte[] encryptedData) {
                                 com.kotsafe.security.model.backend.CustomHttpProvider.handleDirectIncomingData(streamId, encryptedData, true);
                             }
@@ -284,6 +294,7 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
 
         registerNetworkChangeCallback(port);
         publishCandidatesToBackend(port);
+        com.kotsafe.security.p2p.SameAccountExitNodeClient.syncIfOptedInAsync(this, pairingBundleUri);
         broadcastTelemetry();
         mDebounceHandler.removeCallbacks(mKeepaliveRunnable);
         mDebounceHandler.postDelayed(mKeepaliveRunnable, 15000);
@@ -300,6 +311,11 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
                 port = Integer.parseInt(prefs.getString(Prefs.PREF_P2P_EXIT_NODE_HOST_PORT, "8090"));
             } catch (Exception ignored) {}
             publishCandidatesToBackend(port);
+            String hostBundle = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.HOST_PAIRING_BUNDLE, "");
+            if (hostBundle.isEmpty()) {
+                hostBundle = prefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.PAIRING_BUNDLE, "");
+            }
+            com.kotsafe.security.p2p.SameAccountExitNodeClient.syncIfOptedInAsync(P2PExitNodeService.this, hostBundle);
             broadcastTelemetry();
             long nextDelay = mScreenOn ? KEEPALIVE_SCREEN_ON_MS : KEEPALIVE_SCREEN_OFF_MS;
             mDebounceHandler.postDelayed(this, nextDelay);
@@ -669,6 +685,7 @@ public class P2PExitNodeService extends Service implements P2PExitNodeServer.Sta
         mDebounceHandler.removeCallbacksAndMessages(null);
         P2PExitNodeServer.getInstance().stop();
         com.kotsafe.security.p2p.DirectPunchCoordinator.getInstance().stop();
+        com.kotsafe.security.p2p.SameAccountExitNodeClient.removeAsync(this);
         com.kotsafe.security.model.CloudSyncManager.getInstance(this).clearP2PNodeState();
 
         try {

@@ -314,6 +314,10 @@ public class AppOverview extends Fragment implements MenuProvider {
     @Override
     public void onCreateMenu(@NonNull Menu menu, MenuInflater menuInflater) {
         menuInflater.inflate(R.menu.app_overview_menu, menu);
+        if (mPinfo != null) menu.add("Security passport").setOnMenuItemClickListener(item -> {
+            com.kotsafe.security.views.AppPassport.show(requireActivity(),mPinfo.packageName);
+            return true;
+        });
 
         if(mPinfo == null)
             menu.findItem(R.id.app_info).setVisible(false);

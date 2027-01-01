@@ -45,6 +45,7 @@ public interface ThreatIntelProvider {
         public String iocValue;       // the queried IOC
         public String iocType;        // HASH | IP | DOMAIN | URL
 
+        public boolean exactSampleMatch;
         public boolean isMalicious;
         public boolean isSuspicious;
         public int riskScore;         // 0–100

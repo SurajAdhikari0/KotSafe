@@ -84,7 +84,7 @@ public class Phase3SecurityAndTravelTest {
             detector.inspectNetworkFlow(10455, "198.51.100.78", 443, "", 256, 512, 5.2f, sampleJa4);
             assertFalse("Expected dynamic malicious JA4 alert", alerts.isEmpty());
             assertEquals("MERCENARY_JA4_FINGERPRINT", alerts.get(0).threatType);
-            assertTrue(alerts.get(0).severityScore >= 10);
+            assertEquals(4, alerts.get(0).severityScore);
         } finally {
             detector.setListener(null);
         }

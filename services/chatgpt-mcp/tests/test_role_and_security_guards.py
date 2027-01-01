@@ -103,3 +103,66 @@ def test_verified_admin_role_allows_feature_fix_queries_but_still_blocks_secrets
         assert secret_q.get("isError") is True
 
     run(env, scenario)
+
+
+def test_set_exit_node_state_rbac_enforces_admin_for_gps_and_local_network(env):
+    async def scenario(client):
+        d = env.pair(caps=("status", "exit_nodes"), actions=("set_exit_node_state",))
+        user_token = env.token(scope="kotsafe:status kotsafe:exit_nodes")
+
+        # Non-admin CAN toggle host internet sharing (enabled)
+        ok_enable = unpack(await call_mcp(client, env, "set_exit_node_state", {
+            "device_id": d["device_id"],
+            "enabled": True,
+            "request_id": "exit-user-en-000001",
+        }, token=user_token))
+        assert not ok_enable.get("isError")
+
+        # Empty arguments are rejected
+        empty = unpack(await call_mcp(client, env, "set_exit_node_state", {
+            "device_id": d["device_id"],
+            "request_id": "exit-empty-0000002",
+        }, token=user_token))
+        assert empty.get("isError") is True
+
+        # Non-admin CANNOT set share_gps or local_network_full (true, false, or mixed)
+        for idx, extra in enumerate((
+            {"share_gps": True},
+            {"share_gps": False},
+            {"local_network_full": True},
+            {"local_network_full": False},
+            {"enabled": False, "share_gps": True},
+            {"enabled": False, "local_network_full": True},
+        ), start=3):
+            res = unpack(await call_mcp(client, env, "set_exit_node_state", {
+                "device_id": d["device_id"],
+                "request_id": f"exit-deny-0000000{idx}",
+                **extra,
+            }, token=user_token))
+            assert res.get("isError") is True, f"Expected denial for {extra}"
+            assert "admin" in res["content"][0]["text"].lower()
+
+        # Defense-in-depth: store.submit() also rejects non-admin admin-only flags
+        from types import SimpleNamespace
+        from kotsafe_mcp.contracts import Denied
+        import pytest
+        principal = SimpleNamespace(subject="alice", scopes=["kotsafe:exit_nodes"], claims={"jti": "test-jti"}, expires_at=9999999999)
+        with pytest.raises(Denied):
+            env.store.submit(principal, d["device_id"], "set_exit_node_state",
+                             {"share_gps": True}, "exit-store-deny-09", 75, 120)
+        with pytest.raises(Denied):
+            env.store.submit(principal, d["device_id"], "set_exit_node_state",
+                             {"local_network_full": True}, "exit-store-deny-10", 75, 120)
+
+        # Grant verified admin role -> all three flags are allowed
+        env.store.set_admin("alice", True)
+        admin_ok = unpack(await call_mcp(client, env, "set_exit_node_state", {
+            "device_id": d["device_id"],
+            "enabled": False,
+            "share_gps": True,
+            "local_network_full": True,
+            "request_id": "exit-admin-ok-0011",
+        }, token=user_token))
+        assert not admin_ok.get("isError")
+
+    run(env, scenario)

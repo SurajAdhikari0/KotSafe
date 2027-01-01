@@ -27,7 +27,9 @@ static bool parse_tls_client_hello(const uint8_t *data, size_t len,
     /* TLS Record Header */
     if (data[0] != TLS_CONTENT_TYPE_HANDSHAKE) return false;
     uint16_t record_len = get_be16(data + 3);
-    (void)record_len;
+    // Never manufacture a fingerprint from an incomplete record.
+    if (record_len > len - 5 || record_len < 4) return false;
+    len = 5 + record_len;
 
     size_t offset = 5;
     if (offset >= len) return false;
@@ -35,6 +37,9 @@ static bool parse_tls_client_hello(const uint8_t *data, size_t len,
     /* Handshake Header */
     if (data[offset] != TLS_HANDSHAKE_CLIENT_HELLO) return false;
     if (offset + 4 > len) return false;
+    size_t hello_len = ((size_t)data[6] << 16) | get_be16(data + 7);
+    if (hello_len > len - 9) return false;
+    len = 9 + hello_len;
     offset += 4;
 
     /* Client version (2 bytes) */
@@ -56,7 +61,7 @@ static bool parse_tls_client_hello(const uint8_t *data, size_t len,
     if (offset + 2 > len) return false;
     uint16_t cipher_suites_len = get_be16(data + offset);
     offset += 2;
-    if (offset + cipher_suites_len > len) return false;
+    if (!cipher_suites_len || (cipher_suites_len & 1) || cipher_suites_len > 256 || offset + cipher_suites_len > len) return false;
 
     uint16_t ciphers[128];
     size_t num_ciphers = 0;
@@ -77,38 +82,46 @@ static bool parse_tls_client_hello(const uint8_t *data, size_t len,
     offset += 2;
 
     size_t ext_end = offset + extensions_len;
-    if (ext_end > len) ext_end = len;
+    if (ext_end != len) return false;
 
     uint16_t extensions[128];
     size_t num_extensions = 0;
     bool found_sni = false;
-    char alpn_buf[32] = {0};
+    uint16_t signatures[256];
+    size_t signature_count = 0;
+    char alpn_buf[256] = {0};
 
     while (offset + 4 <= ext_end) {
         uint16_t ext_type = get_be16(data + offset);
         uint16_t ext_len = get_be16(data + offset + 2);
         offset += 4;
 
-        if (offset + ext_len > ext_end) break;
+        if (offset + ext_len > ext_end || num_extensions >= 128) return false;
 
         if (num_extensions < 128) {
             extensions[num_extensions++] = ext_type;
         }
 
-        /* Check for supported_versions (0x002b) which signals TLS 1.3 */
-        if (ext_type == 0x002b && ext_len >= 2) {
-            uint8_t sv_len = data[offset];
-            for (size_t s = 1; s + 1 <= sv_len && offset + s + 1 <= ext_end; s += 2) {
-                uint16_t ver = get_be16(data + offset + s);
-                if (ver == 0x0304) {
-                    tls_version = 0x0304;
-                    break;
-                }
+        if (ext_type == 0x000d) {
+            if (ext_len < 4 || ext_len > 514 || ext_len % 2 || signature_count ||
+                    get_be16(data + offset) != ext_len - 2) return false;
+            for (size_t j = 2; j < ext_len; j += 2)
+                signatures[signature_count++] = get_be16(data + offset + j);
+        }
+        if (ext_type == 0x002b) {
+            if (ext_len < 3 || !(ext_len % 2) || data[offset] != ext_len - 1) return false;
+            uint16_t best = 0;
+            for (size_t j = 1; j < ext_len; j += 2) {
+                uint16_t v = get_be16(data + offset + j);
+                if (v >= 0x0301 && v <= 0x0304 && v > best) best = v;
             }
+            if (!best) return false;
+            tls_version = best;
         }
 
         /* Server Name Indication (SNI) */
-        if (ext_type == TLS_EXT_SERVER_NAME && ext_len >= 2) {
+        if (ext_type == TLS_EXT_SERVER_NAME) {
+            if (ext_len < 5 || get_be16(data + offset) != ext_len - 2) return false;
             size_t sn_offset = offset + 2;
             size_t sn_end = offset + ext_len;
 
@@ -117,7 +130,7 @@ static bool parse_tls_client_hello(const uint8_t *data, size_t len,
                 uint16_t name_len = get_be16(data + sn_offset + 1);
                 sn_offset += 3;
 
-                if (sn_offset + name_len > sn_end) break;
+                if (!name_len || sn_offset + name_len > sn_end) return false;
 
                 if (name_type == TLS_NAME_TYPE_HOSTNAME) {
                     size_t to_copy = (name_len < max_len - 1) ? name_len : max_len - 1;
@@ -131,27 +144,30 @@ static bool parse_tls_client_hello(const uint8_t *data, size_t len,
         }
 
         /* ALPN (0x0010) */
-        if (ext_type == TLS_EXT_ALPN && ext_len >= 3) {
-            uint16_t alpn_list_len = get_be16(data + offset);
-            if (alpn_list_len >= 1 && offset + 2 < ext_end) {
-                uint8_t first_proto_len = data[offset + 2];
-                if (offset + 3 + first_proto_len <= ext_end) {
-                    size_t cp = first_proto_len < sizeof(alpn_buf) - 1 ? first_proto_len : sizeof(alpn_buf) - 1;
-                    memcpy(alpn_buf, data + offset + 3, cp);
-                    alpn_buf[cp] = '\0';
+        if (ext_type == TLS_EXT_ALPN) {
+            if (ext_len < 4 || get_be16(data + offset) != ext_len - 2) return false;
+            for (size_t j = 2; j < ext_len;) {
+                size_t n = data[offset + j++];
+                if (!n || j + n > ext_len) return false;
+                if (j == 3) {
+                    if (memchr(data + offset + j, 0, n)) return false;
+                    memcpy(alpn_buf, data + offset + j, n);
+                    alpn_buf[n] = 0;
                 }
+                j += n;
             }
         }
 
         offset += ext_len;
     }
 
+    if (offset != ext_end) return false;
     /* Compute JA4 Fingerprint */
     if (out_ja4 && ja4_max_len >= JA4_STRING_LEN) {
-        kotengine_ja4_t ja4_res = kotengine_generate_ja4(false, tls_version, found_sni,
+        kotengine_ja4_t ja4_res = kotengine_generate_ja4_full(false, tls_version, found_sni,
                                                          ciphers, num_ciphers,
                                                          extensions, num_extensions,
-                                                         alpn_buf[0] ? alpn_buf : NULL);
+                                                         alpn_buf[0] ? alpn_buf : NULL, signatures, signature_count);
         if (ja4_res.valid) {
             snprintf(out_ja4, ja4_max_len, "%s", ja4_res.ja4);
         }
@@ -287,7 +303,7 @@ bool netcap_l7_inspect(uint8_t ip_proto, uint16_t src_port, uint16_t dst_port,
     }
 
     /* 2. TLS SNI & JA4 (Usually Port 443, but check payload handshake signature) */
-    if (payload_len > 5 && payload[0] == TLS_CONTENT_TYPE_HANDSHAKE) {
+    if (ip_proto == 6 && payload_len > 5 && payload[0] == TLS_CONTENT_TYPE_HANDSHAKE) {
         if (parse_tls_client_hello(payload, payload_len,
                                    out_info->domain, sizeof(out_info->domain),
                                    out_info->ja4, sizeof(out_info->ja4))) {

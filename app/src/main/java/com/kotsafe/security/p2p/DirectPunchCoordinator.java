@@ -84,7 +84,10 @@ public class DirectPunchCoordinator {
     public static final byte MSG_DIRECT_ACK   = 0x04;
     public static final byte MSG_HEARTBEAT    = 0x05;
 
+    private static final byte MSG_HYBRID = 0x06;
+
     public interface DirectPathListener {
+        default void onHybridPacket(String streamId, byte[] payload) {}
         void onDirectPathEstablished(InetSocketAddress remotePeerAddress);
         void onDirectPathLost(String reason);
         void onDirectDataReceived(String streamId, byte[] data);
@@ -107,7 +110,7 @@ public class DirectPunchCoordinator {
     private final AtomicBoolean mRunning = new AtomicBoolean(false);
     private final AtomicBoolean mDirectReady = new AtomicBoolean(false);
 
-    private InetSocketAddress mRemotePeerAddress;
+    private volatile InetSocketAddress mRemotePeerAddress;
     private volatile Candidate mStunCandidate;
     private String mRoom;
     private byte[] mPairingSecret;
@@ -116,7 +119,7 @@ public class DirectPunchCoordinator {
 
     private ScheduledFuture<?> mHeartbeatTask;
     private ScheduledFuture<?> mHotSwapProbeTask;
-    private long mLastActivityTime = 0;
+    private volatile long mLastActivityTime = 0;
     private List<Candidate> mRelayModeCandidates; // candidates to probe when on relay
 
     private DirectPunchCoordinator() { }
@@ -214,6 +217,11 @@ public class DirectPunchCoordinator {
             // Start UDP listener immediately so we don't drop early incoming LAN pongs
             mExecutor.execute(this::listenLoop);
 
+            if (RelayPolicy.peer(room) != null) {
+                mExecutor.execute(() -> sendPunchBursts(exitCandidates));
+                return;
+            }
+
             // Zero-delay direct local Wi-Fi / Hotspot punch burst
             List<InetSocketAddress> lanTargets = extractLanTargets(exitCandidates);
             if (!lanTargets.isEmpty()) {
@@ -294,7 +302,7 @@ public class DirectPunchCoordinator {
                             // Fire punch bursts using the probe socket
                             List<InetSocketAddress> targets = new java.util.ArrayList<>();
                             for (Candidate c : exitCandidates) {
-                                if (c.type == Candidate.Type.STUN || c.type == Candidate.Type.LAN || c.type == Candidate.Type.UPNP_PUBLIC) {
+                                if (c.type == Candidate.Type.STUN || c.type == Candidate.Type.LAN || c.type == Candidate.Type.GLOBAL_IPV6 || c.type == Candidate.Type.UPNP_PUBLIC) {
                                     try { targets.add(new InetSocketAddress(c.host, c.port)); } catch (Exception ignored) {}
                                 }
                             }
@@ -330,9 +338,29 @@ public class DirectPunchCoordinator {
         return false;
     }
 
+    private static boolean hasActiveLanInterface() {
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> ifaces = java.net.NetworkInterface.getNetworkInterfaces();
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                java.net.NetworkInterface nif = ifaces.nextElement();
+                if (!nif.isUp() || nif.isLoopback() || nif.isVirtual()) continue;
+                String name = nif.getName();
+                if (name != null && (name.startsWith("rmnet") || name.startsWith("ccmni") || name.startsWith("tun"))) {
+                    continue;
+                }
+                java.util.Enumeration<java.net.InetAddress> addrs = nif.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    java.net.InetAddress addr = addrs.nextElement();
+                    if (!addr.isLoopbackAddress() && addr.isSiteLocalAddress()) return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
     private List<InetSocketAddress> extractLanTargets(List<Candidate> exitCandidates) {
         List<InetSocketAddress> lan = new ArrayList<>();
-        if (exitCandidates == null) return lan;
+        if (exitCandidates == null || !hasActiveLanInterface()) return lan;
         for (Candidate c : exitCandidates) {
             if (c.type == Candidate.Type.LAN || isPrivateOrLocalIp(c.host)) {
                 try {
@@ -361,11 +389,14 @@ public class DirectPunchCoordinator {
     private void sendPunchBursts(List<Candidate> exitCandidates) {
         List<InetSocketAddress> lanTargets = new ArrayList<>();
         List<InetSocketAddress> wanTargets = new ArrayList<>();
+        boolean lanAvailable = hasActiveLanInterface();
         for (Candidate c : exitCandidates) {
-            if (c.type == Candidate.Type.STUN || c.type == Candidate.Type.LAN || c.type == Candidate.Type.UPNP_PUBLIC) {
+            if (c.type == Candidate.Type.STUN || c.type == Candidate.Type.LAN || c.type == Candidate.Type.GLOBAL_IPV6 || c.type == Candidate.Type.UPNP_PUBLIC) {
                 try {
+                    boolean isLan = (c.type == Candidate.Type.LAN || isPrivateOrLocalIp(c.host));
+                    if (isLan && !lanAvailable) continue;
                     InetSocketAddress addr = new InetSocketAddress(c.host, c.port);
-                    if (c.type == Candidate.Type.LAN || isPrivateOrLocalIp(c.host)) {
+                    if (isLan) {
                         lanTargets.add(addr);
                     } else {
                         wanTargets.add(addr);
@@ -402,11 +433,14 @@ public class DirectPunchCoordinator {
         byte[] buf = new byte[65535];
         DatagramPacket packet = new DatagramPacket(buf, buf.length);
 
-        while (mRunning.get() && mSocket != null && !mSocket.isClosed()) {
+        DatagramSocket active = mSocket;
+        while (mRunning.get() && active != null && mSocket == active && !active.isClosed()) {
             try {
-                mSocket.receive(packet);
+                packet.setLength(buf.length);
+                active.receive(packet);
+                if (mSocket != active) return;
                 int len = packet.getLength();
-                if (len < 45) continue; // Minimum valid packet size
+                if (len < 61) continue; // Minimum valid packet size
 
                 InetSocketAddress sender = (InetSocketAddress) packet.getSocketAddress();
                 handleIncomingPacket(packet.getData(), packet.getOffset(), len, sender);
@@ -431,6 +465,13 @@ public class DirectPunchCoordinator {
             byte[] authTag = new byte[32];
             bb.get(authTag);
 
+            if (!java.security.MessageDigest.isEqual(roomHash, computeRoomHash(mRoom))) return;
+            if (type == MSG_HYBRID) {
+                long now = System.currentTimeMillis();
+                if (!mDirectReady.get() || !sender.equals(mRemotePeerAddress)
+                        || timestamp < now - 120000 || timestamp > now + 120000
+                        || len > 1200 || len < 86) return;
+            }
             int payloadLen = bb.remaining();
             byte[] payload = new byte[payloadLen];
             bb.get(payload);
@@ -462,6 +503,17 @@ public class DirectPunchCoordinator {
                     // Keepalive acknowledged
                     if (mDirectReady.get() && mRemotePeerAddress == null) {
                         mRemotePeerAddress = sender;
+                    }
+                    break;
+
+                case MSG_HYBRID:
+                    DirectPathListener listener = mListener;
+                    if (listener != null) {
+                        ByteBuffer frame = ByteBuffer.wrap(payload);
+                        String id = new UUID(frame.getLong(), frame.getLong()).toString();
+                        byte[] record = new byte[frame.remaining()];
+                        frame.get(record);
+                        listener.onHybridPacket(id, record);
                     }
                     break;
 
@@ -518,8 +570,16 @@ public class DirectPunchCoordinator {
         }
     }
 
-    private void sendControlPacket(byte type, InetSocketAddress target, byte[] payload) {
-        if (mSocket == null || mSocket.isClosed() || target == null) return;
+    public synchronized boolean sendHybrid(String room, String streamId, byte[] data) {
+        if (!isDirectReady() || !room.equals(mRoom) || data.length > 1123) return false;
+        UUID id = UUID.fromString(streamId);
+        byte[] payload = ByteBuffer.allocate(16 + data.length)
+                .putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits()).put(data).array();
+        return sendControlPacket(MSG_HYBRID, mRemotePeerAddress, payload);
+    }
+
+    private boolean sendControlPacket(byte type, InetSocketAddress target, byte[] payload) {
+        if (mSocket == null || mSocket.isClosed() || target == null) return false;
         try {
             long ts = System.currentTimeMillis();
             byte[] roomHash = computeRoomHash(mRoom);
@@ -538,8 +598,10 @@ public class DirectPunchCoordinator {
             byte[] out = bb.array();
             DatagramPacket packet = new DatagramPacket(out, out.length, target);
             mSocket.send(packet);
+            return true;
         } catch (Exception e) {
             Log.d(TAG, "Failed to send control packet: " + e.getMessage());
+            return false;
         }
     }
 

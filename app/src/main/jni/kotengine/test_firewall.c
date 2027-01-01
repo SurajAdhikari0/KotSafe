@@ -1,5 +1,6 @@
 #include "firewall.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -73,6 +74,27 @@ int main(void) {
     netcap_firewall_set_blocked_uids(fw, NULL, 0);
     assert(!netcap_firewall_is_uid_blocked(fw, 10123));
     printf("4. Concurrent replacement and explicit clear: OK\n");
+
+    /* 5. Dynamic resize batch insertion (> INITIAL_BUCKETS) + dedup */
+    const size_t batch_n = 100000;
+    char **batch_bufs = malloc(batch_n * sizeof(char *));
+    const char **batch = malloc(batch_n * sizeof(const char *));
+    assert(batch_bufs && batch);
+    for (size_t i = 0; i < batch_n; i++) {
+        batch_bufs[i] = malloc(32);
+        assert(batch_bufs[i]);
+        snprintf(batch_bufs[i], 32, "Host-%zu.Example.ORG.", i % 80000);
+        batch[i] = batch_bufs[i];
+    }
+    assert(netcap_firewall_add_blocked_domains_batch(fw, batch, batch_n));
+    assert(netcap_firewall_blocked_domains_count(fw) == 80000);
+    assert(netcap_firewall_is_domain_blocked(fw, "host-0.example.org"));
+    assert(netcap_firewall_is_domain_blocked(fw, "sub.host-79999.example.org"));
+    assert(!netcap_firewall_is_domain_blocked(fw, "host-80000.example.org"));
+    for (size_t i = 0; i < batch_n; i++) free(batch_bufs[i]);
+    free(batch_bufs);
+    free(batch);
+    printf("5. Dynamic resize batch insertion & dedup: OK\n");
 
     netcap_firewall_destroy(fw);
     printf("=== ALL FIREWALL TESTS PASSED! ===\n");

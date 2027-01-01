@@ -44,7 +44,11 @@ public class AlertStore {
     // ── Public API ───────────────────────────────────────────────────────────
 
     /** Returns a snapshot of all alerts, newest-first. */
-    public List<AlertRecord> getAll() {
+    private volatile boolean readable = true;
+
+    public boolean isHistoryReadable() { return readable; }
+
+    public synchronized List<AlertRecord> getAll() {
         return new ArrayList<>(mAlerts);
     }
 
@@ -209,8 +213,10 @@ public class AlertStore {
                 save();
             }
         } catch (JSONException e) {
+            // Preserve the original bytes for recovery if parsing fails.
+            readable = false;
+            mPrefs.edit().putString("unparsed_alerts_v2", json).apply();
             mAlerts.clear();
-            save();
         }
     }
 

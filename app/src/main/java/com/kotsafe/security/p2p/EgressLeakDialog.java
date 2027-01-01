@@ -136,9 +136,11 @@ public class EgressLeakDialog {
                         }
 
                         // Visible Location
-                        String locCountry = EgressLeakChecker.mapCountryCode(report.egressCountry);
+                        String locCountry = report.egressCountry.isEmpty()
+                                ? "Unknown"
+                                : EgressLeakChecker.mapCountryCode(report.egressCountry);
                         String locDetail = locCountry;
-                        if (!report.egressColo.isEmpty()) {
+                        if (!report.egressCountry.isEmpty() && !report.egressColo.isEmpty()) {
                             locDetail += " (" + report.egressColo + " Edge)";
                         }
                         tvEgressLocation.setText(locDetail.isEmpty() ? "Unknown" : locDetail);

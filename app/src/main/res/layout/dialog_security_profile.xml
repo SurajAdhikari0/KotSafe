@@ -16,6 +16,7 @@
             android:id="@+id/viewflipper_profile"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:measureAllChildren="false"
             android:inAnimation="@android:anim/fade_in"
             android:outAnimation="@android:anim/fade_out">
 
@@ -807,11 +808,21 @@
                     android:layout_marginStart="4dp"
                     android:layout_marginTop="18dp"
                     android:letterSpacing="0.1"
-                    android:text="ENGINES RUNNING"
+                    android:id="@+id/profile_engine_toggle"
+                    android:minHeight="48dp"
+                    android:gravity="center_vertical"
+                    android:focusable="true"
+                    android:text="Show engine details"
                     android:textColor="@color/profileTextSecondary"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
+                <LinearLayout
+                    android:id="@+id/profile_engine_details"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
                 <!-- Engines Row 1 -->
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -952,6 +963,8 @@
                             android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
+                </LinearLayout>
+
                 </LinearLayout>
 
                 <!-- Sign Out Button -->

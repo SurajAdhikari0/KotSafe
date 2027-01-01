@@ -117,17 +117,14 @@ public class AppBaselineDb extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (oldVersion >= 1 && oldVersion < 2) {
-            try {
-                db.execSQL("ALTER TABLE " + TABLE_BASELINES + " ADD COLUMN " + COL_KNOWN_JA4 + " TEXT;");
-                return;
-            } catch (Exception ignored) {
-                // Column already present or migration fallback needed
+        if (oldVersion == 1 && newVersion == 2) {
+            try (Cursor columns = db.rawQuery("PRAGMA table_info(" + TABLE_BASELINES + ")", null)) {
+                while (columns.moveToNext()) if (COL_KNOWN_JA4.equals(columns.getString(columns.getColumnIndexOrThrow("name")))) return;
             }
+            db.execSQL("ALTER TABLE " + TABLE_BASELINES + " ADD COLUMN " + COL_KNOWN_JA4 + " TEXT");
+            return;
         }
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_BASELINES);
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_ANOMALIES);
-        onCreate(db);
+        throw new android.database.sqlite.SQLiteException("Unsupported baseline upgrade; existing evidence preserved");
     }
 
     public static class AppProfile {
@@ -152,7 +149,7 @@ public class AppBaselineDb extends SQLiteOpenHelper {
         }
 
         public boolean isKnownJa4(String ja4) {
-            if (ja4 == null || ja4.trim().isEmpty()) return true;
+            if (ja4 == null || ja4.trim().isEmpty()) return false;
             return knownJa4s.contains(ja4.trim().toLowerCase());
         }
     }

@@ -387,11 +387,13 @@ public class ConnectionsRegister {
         }
 
         // Mercenary Spyware (Pegasus, Predator) & Micro-Beacon Detection
-        if (!conn.spyware_inspected || conn.entropy > 7.5f || (conn.ja4 != null && !conn.ja4.isEmpty())) {
+        boolean newTls = conn.ja4 != null && !conn.ja4.isEmpty() && !conn.ja4.equals(conn.lastInspectedJa4);
+        if (!conn.spyware_inspected || conn.entropy > 7.5f || newTls) {
             try {
                 com.kotsafe.security.model.MercenarySpywareDetector.getInstance(mContext)
                         .inspectNetworkFlow(conn.uid, conn.dst_ip, conn.dst_port, conn.info,
-                                (int)conn.sent_bytes, (int)conn.rcvd_bytes, conn.entropy, conn.ja4 != null ? conn.ja4 : "");
+                                (int)conn.sent_bytes, (int)conn.rcvd_bytes, conn.entropy, newTls ? conn.ja4 : "");
+                if (newTls) conn.lastInspectedJa4 = conn.ja4;
                 conn.spyware_inspected = true;
             } catch (Exception ignored) {}
         }

@@ -1,3 +1,4 @@
+import httpx
 import jwt
 from jwt import PyJWK
 from mcp.server.auth.provider import AccessToken
@@ -21,9 +22,14 @@ def _parse_rs256_jwks(jwks: dict, min_bits: int, label: str) -> dict:
 
 class Verifier:
     """Pinned issuer/audience/client/algorithm; token-provided key URLs are ignored."""
-    def __init__(self, config, store):
+    def __init__(self, config, store, introspect_checker=None):
         self.config, self.store = config, store
         self.keys = _parse_rs256_jwks(config.jwks, 2048, "OAuth")
+        self.external_keys = (
+            _parse_rs256_jwks(config.external_jwks, 2048, "External OAuth")
+            if getattr(config, "external_jwks", None) else {}
+        )
+        self.introspect_checker = introspect_checker
 
     def verify_id_token(self, token: str, expected_client_id: str, expected_nonce: str) -> str | None:
         """Verify an OIDC ID token issued by the pinned provider for a specific PKCE link session."""
@@ -50,6 +56,27 @@ class Verifier:
         except (jwt.PyJWTError, ValueError, TypeError, KeyError):
             return None
 
+    async def _check_external_active(self, token: str, sub: str, client_id: str) -> bool:
+        if self.introspect_checker is not None:
+            return bool(await self.introspect_checker(token, sub, client_id))
+        url = getattr(self.config, "external_introspect_url", "")
+        if not url:
+            return True
+        try:
+            async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as http:
+                resp = await http.post(url, data={"token": token})
+            if resp.status_code != 200:
+                return False
+            data = resp.json()
+            return (
+                data.get("active") is True
+                and data.get("sub") == sub
+                and data.get("client_id") == client_id
+                and str(data.get("aud", "")).rstrip("/") == self.config.resource.rstrip("/")
+            )
+        except Exception:
+            return False
+
     async def verify_token(self, token):
         if len(token) > 8192:
             return None
@@ -57,6 +84,33 @@ class Verifier:
             header = jwt.get_unverified_header(token)
             if header.get("alg") != "RS256" or header.get("crit"):
                 return None
+            ext_issuer = getattr(self.config, "external_issuer", "")
+            if (header.get("typ") == "at+jwt" and ext_issuer and self.external_keys
+                    and header.get("kid") in self.external_keys):
+                ext_key = self.external_keys[header["kid"]]
+                claims = jwt.decode(
+                    token, ext_key, algorithms=["RS256"],
+                    audience=self.config.resource, issuer=ext_issuer,
+                    options={"require": ["exp", "iat", "iss", "aud", "sub", "jti"]},
+                )
+                sub, jti = claims["sub"], claims["jti"]
+                client = claims.get("azp", claims.get("client_id"))
+                scope = claims.get("scope", "")
+                if (not isinstance(sub, str) or not 1 <= len(sub) <= 256
+                        or not isinstance(jti, str) or not 1 <= len(jti) <= 256
+                        or not isinstance(client, str) or not 1 <= len(client) <= 128
+                        or not isinstance(scope, str)
+                        or type(claims["exp"]) is not int or type(claims["iat"]) is not int
+                        or claims["exp"] - claims["iat"] > 3600):
+                    return None
+                scopes = sorted(set(scope.split()) & SCOPES)
+                if not scopes:
+                    return None
+                if not await self._check_external_active(token, sub, client):
+                    return None
+                return AccessToken(token=token, client_id=client, subject=sub, scopes=scopes,
+                                   expires_at=claims["exp"], resource=self.config.resource,
+                                   claims={"jti": jti, "issuer": ext_issuer})
             key = self.keys.get(header.get("kid"))
             if key is None:
                 return None

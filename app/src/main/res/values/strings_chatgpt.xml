@@ -45,10 +45,10 @@
     <string name="chatgpt_allow_all_title">Allow all supported app features</string>
     <string name="chatgpt_allow_all_summary">Select every category below, including device controls and advanced tools. Turning this off clears all selections.</string>
     <string name="chatgpt_allow_all_message">Select all listed categories, including app scans, traffic data, local analysis results, firewall and VPN changes, exit-node hosting, capture tools, automation, and quarantine actions?\n\nYou grant ChatGPT full access to every selected feature on this device. Write actions still ask for confirmation on this phone unless you also enable "Give full write actions to ChatGPT" below. New categories added in future versions stay off until selected.</string>
-    <string name="chatgpt_auto_approve_writes_title">Give full write actions to ChatGPT</string>
-    <string name="chatgpt_auto_approve_writes_summary">Run enabled scans, firewall changes, VPN changes, and exit probes automatically without asking on this phone</string>
-    <string name="chatgpt_auto_approve_writes_message">Allow ChatGPT to run permitted write tasks — including antivirus scans, firewall toggles, VPN capture changes, and exit-node probes — automatically without an on-device approval popup?\n\nOnly enabled categories above can run. Android OS VPN permission prompts still apply if not yet granted. You can turn this off anytime.</string>
-    <string name="chatgpt_auto_approve_writes_confirm">Allow write actions</string>
+    <string name="chatgpt_auto_approve_writes_title">Automatically approve scans and probes</string>
+    <string name="chatgpt_auto_approve_writes_summary">Allow enabled antivirus scans and exit probes without a phone prompt</string>
+    <string name="chatgpt_auto_approve_writes_message">Allow enabled scans and exit probes automatically? Firewall, VPN, containment, app integrity sharing and false-positive feedback still require approval on this phone.</string>
+    <string name="chatgpt_auto_approve_writes_confirm">Allow scans and probes</string>
     <string name="chatgpt_select_all">Select all categories</string>
     <string name="chatgpt_reset_title">Reset access choices</string>
     <string name="chatgpt_reset_summary">Turn off every ChatGPT access category on this device</string>
@@ -125,4 +125,17 @@
     <string name="chatgpt_link_inactive">Device link needs renewal</string>
     <string name="chatgpt_reconnect">Reconnect this phone</string>
     <string name="chatgpt_reconnect_summary">Renew this link using your current access choices.</string>
+    <string name="chatgpt_recovery_button">Recover pairing</string>
+    <string name="chatgpt_recovery_confirm_title">Recover ChatGPT pairing?</string>
+    <string name="chatgpt_recovery_confirm_body">This will clear invalid or expired local pairing credentials and re-register this device with your signed-in KotSafe account.</string>
+    <string name="chatgpt_host_card_title">ChatGPT MCP Link</string>
+    <string name="chatgpt_host_badge_unlinked">Not linked</string>
+    <string name="chatgpt_host_summary_unconfigured">ChatGPT connector URL is not configured in this build.</string>
+    <string name="chatgpt_host_summary_signed_out">Sign in with your KotSafe account to link this exit node to ChatGPT.</string>
+    <string name="chatgpt_host_summary_unlinked">Link this exit node using your signed-in account (no pairing code). Defaults to Status, Exit Nodes, and Diagnostics.</string>
+    <string name="chatgpt_host_summary_connected">Visible in ChatGPT • %1$d/%2$d features • Last check-in: %3$s</string>
+    <string name="chatgpt_host_summary_reconnect">Link needs renewal. Tap Reconnect to refresh with your current permissions.</string>
+    <string name="chatgpt_host_summary_retry">Could not verify check-in (%1$s). Tap Retry or Manage.</string>
+    <string name="chatgpt_host_btn_link">Link Exit Node</string>
+    <string name="chatgpt_host_btn_manage">Manage</string>
 </resources>

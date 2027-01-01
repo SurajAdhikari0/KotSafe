@@ -2,6 +2,7 @@
 #define _DEFAULT_SOURCE
 #include "capture_engine.h"
 #include "l7_inspect.h"
+#include "tls_stream.h"
 #include "dns_cache.h"
 #include "dns_sinkhole.h"
 #include "firewall.h"
@@ -380,19 +381,19 @@ static void write_tcp_rst_packet(int tun_fd, const parsed_pkt_t *p) {
 static void *worker_main(void *arg) {
     netcap_engine_t *e = (netcap_engine_t *)arg;
     uint8_t buf[MAX_PACKET];
+    tls_stream_t *partial = calloc(1,sizeof(*partial));
     time_t last_sweep = time(NULL);
 
     const netcap_conn_t *batch[UPDATE_BATCH_MAX];
     uint32_t batch_n = 0;
 
-    struct pollfd pfd;
-    pfd.fd = e->tun_fd;
-    pfd.events = POLLIN;
+    struct pollfd pfds[1 + 64 + 64 + 512];
 
     while (e->running) {
         time_t now = time(NULL);
 
         if (atomic_exchange(&e->reset_flows_pending, false)) {
+            if (partial) memset(partial,0,sizeof(*partial));
             if (e->fwd) {
                 netcap_forward_reset_flows(e->fwd);
             }
@@ -401,11 +402,21 @@ static void *worker_main(void *arg) {
             }
         }
 
-        /* 1. Poll TUN fd with short 5ms timeout so we don't stall server replies */
-        int prc = poll(&pfd, 1, 5);
-        if (prc > 0 && (pfd.revents & POLLIN)) {
-            ssize_t n = read(e->tun_fd, buf, sizeof(buf));
-            if (n > 0) {
+        /* 1. Wait simultaneously on TUN fd and active backend sockets for zero-tax wakeup */
+        pfds[0].fd = e->tun_fd;
+        pfds[0].events = POLLIN;
+        pfds[0].revents = 0;
+        uint32_t npfds = 1;
+        if (e->fwd) {
+            npfds += netcap_forward_collect_pollfds(
+                e->fwd, pfds + 1, (uint32_t)(sizeof(pfds) / sizeof(pfds[0]) - 1));
+        }
+        int prc = poll(pfds, (nfds_t)npfds, 5);
+        if (prc > 0 && (pfds[0].revents & POLLIN)) {
+            for (int burst = 0; burst < 64 && e->running; burst++) {
+                if (atomic_load(&e->reset_flows_pending)) break;
+                ssize_t n = read(e->tun_fd, buf, sizeof(buf));
+                if (n <= 0) break;
                 uint8_t ip_ver = (buf[0] >> 4) & 0x0F;
 
                 parsed_pkt_t p = {0};
@@ -433,8 +444,8 @@ static void *worker_main(void *arg) {
                         e->stats.blocked_pkts++;
                         pthread_mutex_unlock(&e->stats_lock);
                     } else {
-                        /* Custom DNS Redirection (port 53 UDP) */
-                        if (p.key.dst_port == 53 && p.key.proto == NETCAP_PROTO_UDP) {
+                        /* Custom DNS Redirection (direct mode only; SOCKS5 mode tunnels port 53 to its verified public resolver) */
+                        if (!e->socks5_enabled && p.key.dst_port == 53 && p.key.proto == NETCAP_PROTO_UDP) {
                             if (netcap_dns_policy_rewrite_dns_packet(e->dns_policy, buf, (uint32_t)n, p.ip_hdr_len, p.key.family)) {
                                 if (p.key.family == 4) {
                                     memcpy(p.key.dst_ip, buf + 16, 4);
@@ -641,13 +652,17 @@ static void *worker_main(void *arg) {
                                     }
 
                                     /* L7 domain and protocol inspection */
-                                    if (p.l4_len > p.l4_hdr_len && c->domain_name[0] == '\0') {
+                                    if (p.l4_len > p.l4_hdr_len && (c->domain_name[0] == '\0' ||
+                                            (p.key.proto == NETCAP_PROTO_TCP && p.is_outbound && !c->ja4[0]))) {
                                         const uint8_t *payload = p.l4 + p.l4_hdr_len;
                                         size_t payload_len = p.l4_len - p.l4_hdr_len;
                                         netcap_l7_info_t l7_info;
-                                        if (netcap_l7_inspect(p.key.proto, p.key.src_port, p.key.dst_port,
-                                                              payload, payload_len, &l7_info)) {
-                                            if (l7_info.has_domain) {
+                                        bool parsed = false;
+                                        if (p.key.proto == NETCAP_PROTO_TCP && p.is_outbound && !c->ja4[0])
+                                            parsed = tls_stream_feed(partial,c->conn_id,p.tcp_seq,now,payload,payload_len,&l7_info);
+                                        if (parsed || (!c->domain_name[0] && netcap_l7_inspect(p.key.proto, p.key.src_port,
+                                                              p.key.dst_port, payload, payload_len, &l7_info))) {
+                                            if (l7_info.has_domain && !c->domain_name[0]) {
                                                 strncpy(c->domain_name, l7_info.domain, sizeof(c->domain_name) - 1);
                                                 c->domain_name[sizeof(c->domain_name) - 1] = '\0';
                                             }
@@ -706,8 +721,8 @@ static void *worker_main(void *arg) {
                                 /* Forward traffic (both UDP and TCP) through the forward engine */
                                 if (e->fwd) {
                                     if (p.key.proto == NETCAP_PROTO_UDP) {
-                                        if (e->socks5_enabled && p.key.dst_port != 53 && p.key.dst_port != 5353) {
-                                            /* Drop non-DNS UDP when SOCKS5 exit routing is enabled to force TCP and prevent QUIC leak */
+                                        if (e->socks5_enabled && p.key.dst_port != 53) {
+                                            /* Fail closed: drop non-53 UDP when SOCKS5 exit routing is enabled to prevent QUIC/mDNS/STUN leaks */
                                         } else {
                                             netcap_forward_handle_udp(e->fwd, &p.key, buf, (uint32_t)n,
                                                                       p.ip_hdr_len, p.l4_hdr_len, orig_dst_ip);
@@ -742,8 +757,12 @@ static void *worker_main(void *arg) {
                                 }
                             }
                         }
-                    }
+                if (batch_n >= UPDATE_BATCH_MAX && e->on_update) {
+                    e->on_update(batch, batch_n, e->update_user_data);
+                    batch_n = 0;
                 }
+            }
+        }
 
         /* 2. ALWAYS drain UDP and TCP replies from remote servers on EVERY iteration */
         if (e->fwd) {
@@ -763,11 +782,13 @@ static void *worker_main(void *arg) {
                 if (e->dump) netcap_pcapng_flush(e->dump);
                 pthread_mutex_unlock(&e->dump_lock);
             }
+            tls_stream_expire(partial,now);
             last_sweep = now;
         }
     }
 
     if (batch_n > 0 && e->on_update) e->on_update(batch, batch_n, e->update_user_data);
+    free(partial);
     return NULL;
 }
 
@@ -816,11 +837,30 @@ int netcap_engine_set_pcap_dump(netcap_engine_t *e, const char *path) {
     return rc;
 }
 
+static void sync_forward_dns_target(netcap_engine_t *e) {
+    if (!e || !e->fwd || !e->dns_policy) return;
+    uint8_t ip[16] = {0};
+    uint8_t family = 0;
+    char txt[INET6_ADDRSTRLEN] = {0};
+    if (netcap_dns_policy_get_custom_dns(e->dns_policy, ip, &family)) {
+        if (family == 4 && inet_ntop(AF_INET, ip, txt, sizeof(txt))) {
+            netcap_forward_set_socks5_dns_target(e->fwd, txt);
+            return;
+        }
+        if (family == 6 && inet_ntop(AF_INET6, ip, txt, sizeof(txt))) {
+            netcap_forward_set_socks5_dns_target(e->fwd, txt);
+            return;
+        }
+    }
+    netcap_forward_set_socks5_dns_target(e->fwd, NULL);
+}
+
 void netcap_engine_attach_forward(netcap_engine_t *e, netcap_forward_engine_t *fwd) {
     if (!e) return;
     e->fwd = fwd;
     if (fwd) {
         netcap_forward_set_engine(fwd, e);
+        sync_forward_dns_target(e);
         if (e->socks5_enabled) {
             netcap_forward_set_socks5_proxy(fwd, e->socks5_proxy_ip, e->socks5_proxy_port);
         }
@@ -901,11 +941,17 @@ void netcap_engine_set_direct_ip_blocked(netcap_engine_t *engine, bool blocked) 
 }
 
 int netcap_engine_set_custom_dns(netcap_engine_t *engine, const char *dns_ip) {
-    return engine ? netcap_dns_policy_set_custom_dns(engine->dns_policy, dns_ip) : -1;
+    if (!engine) return -1;
+    int rc = netcap_dns_policy_set_custom_dns(engine->dns_policy, dns_ip);
+    if (rc == 0) sync_forward_dns_target(engine);
+    return rc;
 }
 
 int netcap_engine_set_custom_dns_v6(netcap_engine_t *engine, const char *dns_ip_v6) {
-    return engine ? netcap_dns_policy_set_custom_dns_v6(engine->dns_policy, dns_ip_v6) : -1;
+    if (!engine) return -1;
+    int rc = netcap_dns_policy_set_custom_dns_v6(engine->dns_policy, dns_ip_v6);
+    if (rc == 0) sync_forward_dns_target(engine);
+    return rc;
 }
 
 void netcap_engine_set_lan_blocked_uids(netcap_engine_t *engine, const int32_t *uids, size_t count) {
@@ -931,7 +977,11 @@ void netcap_engine_set_proxy_exempt_uid(netcap_engine_t *engine, int32_t uid) {
 
 int netcap_engine_set_socks5_proxy(netcap_engine_t *engine, const char *proxy_ip, uint16_t proxy_port) {
     if (!engine) return -1;
-    if (proxy_ip && proxy_port > 0) {
+    bool new_enabled = (proxy_ip && proxy_ip[0] != '\0' && proxy_port > 0);
+    bool changed = (engine->socks5_enabled != new_enabled)
+            || (new_enabled && (engine->socks5_proxy_port != proxy_port
+                || strncmp(engine->socks5_proxy_ip, proxy_ip, sizeof(engine->socks5_proxy_ip)) != 0));
+    if (new_enabled) {
         strncpy(engine->socks5_proxy_ip, proxy_ip, sizeof(engine->socks5_proxy_ip) - 1);
         engine->socks5_proxy_ip[sizeof(engine->socks5_proxy_ip) - 1] = '\0';
         engine->socks5_proxy_port = proxy_port;
@@ -942,7 +992,11 @@ int netcap_engine_set_socks5_proxy(netcap_engine_t *engine, const char *proxy_ip
         engine->socks5_enabled = false;
     }
     if (engine->fwd) {
+        sync_forward_dns_target(engine);
         netcap_forward_set_socks5_proxy(engine->fwd, proxy_ip, proxy_port);
+    }
+    if (changed && engine->running) {
+        atomic_store(&engine->reset_flows_pending, true);
     }
     return 0;
 }

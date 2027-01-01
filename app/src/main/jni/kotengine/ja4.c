@@ -122,16 +122,21 @@ static inline bool is_grease(uint16_t val) {
     return ((val & 0x0F0F) == 0x0A0A) && ((val >> 8) == (val & 0xFF));
 }
 
-kotengine_ja4_t kotengine_generate_ja4(bool is_quic,
+kotengine_ja4_t kotengine_generate_ja4_full(bool is_quic,
                                        uint16_t tls_version,
                                        bool has_sni,
                                        const uint16_t *ciphers,
                                        size_t num_ciphers,
                                        const uint16_t *extensions,
                                        size_t num_extensions,
-                                       const char *alpn) {
+                                       const char *alpn,
+                                       const uint16_t *signatures, size_t count) {
     kotengine_ja4_t result;
     memset(&result, 0, sizeof(result));
+
+    if (num_ciphers > 256 || num_extensions > 256 || count > 256 ||
+        (num_ciphers && !ciphers) || (num_extensions && !extensions) || (count && !signatures))
+        return result;
 
     /* 1. Protocol ('t' or 'q') */
     char proto = is_quic ? 'q' : 't';
@@ -158,10 +163,12 @@ kotengine_ja4_t kotengine_generate_ja4(bool is_quic,
 
     /* Filter out GREASE, SNI (0x0000), and ALPN (0x0010) for extension hash */
     uint16_t clean_extensions[256];
-    size_t clean_ext_count = 0;
+    size_t clean_ext_count = 0, total_extensions = 0;
     for (size_t i = 0; i < num_extensions && clean_ext_count < 256; i++) {
         uint16_t ext = extensions[i];
-        if (!is_grease(ext) && ext != 0x0000 && ext != 0x0010) {
+        if (is_grease(ext)) continue;
+        total_extensions++;
+        if ( ext != 0x0000 && ext != 0x0010) {
             clean_extensions[clean_ext_count++] = ext;
         }
     }
@@ -171,7 +178,7 @@ kotengine_ja4_t kotengine_generate_ja4(bool is_quic,
     int cipher_count = (int)(clean_ciphers_count > 99 ? 99 : clean_ciphers_count);
 
     /* 5. Extension count (max 99) */
-    int ext_count = (int)(clean_ext_count > 99 ? 99 : clean_ext_count);
+    int ext_count = (int)(total_extensions > 99 ? 99 : total_extensions);
 
     /* 6. ALPN (2 chars: first and last char of ALPN string, or "00") */
     char alpn_code[3] = "00";
@@ -179,6 +186,14 @@ kotengine_ja4_t kotengine_generate_ja4(bool is_quic,
         size_t alen = strlen(alpn);
         alpn_code[0] = alpn[0];
         alpn_code[1] = alpn[alen - 1];
+        const char *digits = "0123456789abcdef";
+        for (int j = 0; j < 2; ++j) {
+            unsigned char c = alpn_code[j];
+            if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) continue;
+            alpn_code[0] = digits[(unsigned char)alpn[0] >> 4];
+            alpn_code[1] = digits[(unsigned char)alpn[alen - 1] & 15];
+            break;
+        }
         alpn_code[2] = '\0';
     }
 
@@ -202,13 +217,20 @@ kotengine_ja4_t kotengine_generate_ja4(bool is_quic,
     }
 
     /* Hash extensions */
-    char ext_str[2048] = {0};
+    char ext_str[3072] = {0};
     size_t e_offset = 0;
     for (size_t i = 0; i < clean_ext_count; i++) {
         if (i > 0 && e_offset < sizeof(ext_str) - 1) ext_str[e_offset++] = ',';
         e_offset += snprintf(ext_str + e_offset, sizeof(ext_str) - e_offset, "%04x", clean_extensions[i]);
     }
 
+    bool first = true;
+    for (size_t i = 0; i < count; i++) {
+        if (is_grease(signatures[i])) continue;
+        ext_str[e_offset++] = first ? '_' : ',';
+        first = false;
+        e_offset += snprintf(ext_str + e_offset, sizeof(ext_str) - e_offset, "%04x", signatures[i]);
+    }
     uint8_t ext_hash[32];
     sha256_init(&ctx);
     sha256_update(&ctx, ext_str, strlen(ext_str));
@@ -219,10 +241,24 @@ kotengine_ja4_t kotengine_generate_ja4(bool is_quic,
         sprintf(ext_hash_hex + (i * 2), "%02x", ext_hash[i]);
     }
 
+    if (!clean_ciphers_count) strcpy(cipher_hash_hex, "000000000000");
+    if (!e_offset) strcpy(ext_hash_hex, "000000000000");
     /* Form JA4 string: e.g. "t13d1516h2_8daaf6152771_0271701e699e" */
     snprintf(result.ja4, sizeof(result.ja4), "%c%s%c%02d%02d%s_%s_%s",
              proto, ver, sni, cipher_count, ext_count, alpn_code,
              cipher_hash_hex, ext_hash_hex);
     result.valid = true;
     return result;
+}
+
+kotengine_ja4_t kotengine_generate_ja4(bool is_quic,
+                                       uint16_t tls_version,
+                                       bool has_sni,
+                                       const uint16_t *ciphers,
+                                       size_t num_ciphers,
+                                       const uint16_t *extensions,
+                                       size_t num_extensions,
+                                       const char *alpn) {
+    return kotengine_generate_ja4_full(is_quic, tls_version, has_sni, ciphers, num_ciphers,
+                                       extensions, num_extensions, alpn, NULL, 0);
 }

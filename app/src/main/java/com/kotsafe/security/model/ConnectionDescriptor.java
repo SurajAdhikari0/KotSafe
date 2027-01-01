@@ -144,6 +144,7 @@ public class ConnectionDescriptor implements HTTPReassembly.ReassemblyListener {
     public boolean dns_accounted;
     public boolean logged_to_firewall = false;
     public boolean spyware_inspected = false;
+    public String lastInspectedJa4 = "";
     public boolean uid_checked = false;
     private HTTPReassembly mHttpReqReassembly;
     private HTTPReassembly mHttpReplyReassembly;
@@ -235,6 +236,7 @@ public class ConnectionDescriptor implements HTTPReassembly.ReassemblyListener {
         dns_accounted = o.dns_accounted;
         logged_to_firewall = o.logged_to_firewall;
         spyware_inspected = o.spyware_inspected;
+        lastInspectedJa4 = o.lastInspectedJa4;
         uid_checked = o.uid_checked;
         if (o.mSocketSessions.isEmpty()) {
             recordSocketSession(o.ipproto, o.src_port, o.dst_port, o.sent_bytes, o.rcvd_bytes, o.status, o.l7proto, o.first_seen, o.is_blocked, o.block_reason);

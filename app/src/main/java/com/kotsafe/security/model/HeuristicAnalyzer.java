@@ -44,7 +44,7 @@ public class HeuristicAnalyzer {
         HeuristicResult r = new HeuristicResult();
 
         // Official Android OS, Google, Samsung, OEM apps, KotSafe self, and official domains are whitelisted
-        if ((appPackage != null && (Utils.isSystemApp(null, appPackage) || appPackage.startsWith("com.kotsafe.security") || appPackage.startsWith("com.kotsafe.security")))
+        if ((appPackage != null && (Utils.isSystemApp(null, appPackage) || appPackage.equals("com.kotsafe.security")))
                 || SecurityBlocklistManager.isOfficialDomain(domain)
                 || SecurityBlocklistManager.isTrustedAdOrAnalyticsDomain(domain)
                 || (domain != null && (domain.contains("trycloudflare.com") || domain.contains("kotsafe.com")))
@@ -95,7 +95,7 @@ public class HeuristicAnalyzer {
         HeuristicResult r = new HeuristicResult();
 
         if (entry == null || entry.isSystemApp || Utils.isSystemApp(null, entry.packageName)
-                || (entry.packageName != null && (entry.packageName.startsWith("com.kotsafe.security") || entry.packageName.startsWith("com.kotsafe.security")))) return r;
+                || (entry.packageName != null && (entry.packageName.equals("com.kotsafe.security")))) return r;
 
         // Hidden service app with no launcher
         if (entry.isServiceApp && !entry.isSystemApp && entry.threatStatus != null

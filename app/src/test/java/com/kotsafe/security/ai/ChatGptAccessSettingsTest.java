@@ -85,7 +85,7 @@ public class ChatGptAccessSettingsTest {
         assertTrue(settings.isAutoApproveWritesEnabled());
         assertFalse(settings.areAllSelected());
         assertFalse(ChatGptDeviceAgent.requiresLocalApproval("start_scan", settings));
-        assertFalse(ChatGptDeviceAgent.requiresLocalApproval("set_firewall_state", settings));
+        assertTrue(ChatGptDeviceAgent.requiresLocalApproval("set_firewall_state", settings));
         assertTrue(ChatGptDeviceAgent.requiresLocalApproval("start_scan", null));
 
         settings.setAllSelected(false);

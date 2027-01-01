@@ -845,8 +845,8 @@ public class MainActivity extends BaseActivity {
         if (mTvBannerExitName != null) mTvBannerExitName.setText(nodeName);
 
         boolean hostOnline = telem.isHostOnline();
-        boolean directP2p = telem.isDirectP2PActive();
-        boolean showWarning = telem.isHostInactiveWarning();
+        boolean directP2p = com.kotsafe.security.p2p.RelayPolicy.standard() ? telem.isDirectP2PActive() : com.kotsafe.security.model.backend.CustomHttpProvider.hybridDirectActive();
+        boolean showWarning = !directP2p && telem.isHostInactiveWarning();
 
         if (mTvBannerExitBadge != null) {
             if (showWarning) {
@@ -1529,6 +1529,7 @@ public class MainActivity extends BaseActivity {
         String newMode = isNight ? Prefs.THEME_MODE_LIGHT : Prefs.THEME_MODE_DARK;
         Prefs.setThemeMode(this, newMode);
         Prefs.applyThemeMode(newMode);
+        recreate();
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
@@ -1561,13 +1562,6 @@ public class MainActivity extends BaseActivity {
         if (btnCloseX != null) {
             btnCloseX.setOnClickListener(v -> dialog.dismiss());
         }
-
-        // Done button
-        View btnDone = dialogView.findViewById(R.id.btn_profile_done);
-        if (btnDone != null) {
-            btnDone.setOnClickListener(v -> dialog.dismiss());
-        }
-
 
         // Sign-in and recovery navigation
         androidx.core.widget.NestedScrollView profileScrollView = (androidx.core.widget.NestedScrollView) dialogView.findViewById(R.id.viewflipper_profile).getParent();
@@ -1616,8 +1610,6 @@ public class MainActivity extends BaseActivity {
         TextView tvAvatarInitial = dialogView.findViewById(R.id.tv_profile_avatar_initial);
         TextView tvUserName = dialogView.findViewById(R.id.tv_profile_user_name);
         TextView tvUserEmail = dialogView.findViewById(R.id.tv_profile_account_email);
-        TextView tvStatusChip = dialogView.findViewById(R.id.tv_profile_status_chip);
-        View dotStatus = dialogView.findViewById(R.id.dot_profile_status);
         View badgeVerified = dialogView.findViewById(R.id.badge_profile_verified);
         View layoutGuestBanner = dialogView.findViewById(R.id.layout_guest_banner);
         View btnChangePwd = dialogView.findViewById(R.id.btn_profile_change_pwd);
@@ -1641,14 +1633,6 @@ public class MainActivity extends BaseActivity {
                 String initial = (name != null && !name.isEmpty()) ? String.valueOf(name.charAt(0)).toUpperCase() : "K";
                 tvAvatarInitial.setText(initial);
             }
-            if (tvStatusChip != null) {
-                tvStatusChip.setText("Cloud Active Sentinel");
-                tvStatusChip.setTextColor(ContextCompat.getColor(this, R.color.profileSuccessText));
-            }
-            if (dotStatus != null) {
-                dotStatus.setBackgroundTintList(ColorStateList.valueOf(
-                        ContextCompat.getColor(this, R.color.profileSuccess)));
-            }
 
             if (btnChangePwd != null) {
                 btnChangePwd.setOnClickListener(v -> showChangePasswordDialog());
@@ -1668,7 +1652,8 @@ public class MainActivity extends BaseActivity {
                     @Override
                     public void onSuccess(Boolean enabled) {
                         if (isFinishing() || isDestroyed()) return;
-                        boolean is2faOn = enabled != null && enabled;
+                        if (enabled == null) return;
+                        boolean is2faOn = enabled;
                         if (tv2faStatus != null) {
                             tv2faStatus.setText(is2faOn ? "On · Authenticator App" : "Off · Recommended");
                             tv2faStatus.setTextColor(ContextCompat.getColor(MainActivity.this,
@@ -1820,14 +1805,6 @@ public class MainActivity extends BaseActivity {
             if (tvUserName != null) tvUserName.setText("Guest Sentinel");
             if (tvUserEmail != null) tvUserEmail.setText("Local Shield Active (P2P Locked)");
             if (tvAvatarInitial != null) tvAvatarInitial.setText("G");
-            if (tvStatusChip != null) {
-                tvStatusChip.setText("Guest Mode • Local Only");
-                tvStatusChip.setTextColor(ContextCompat.getColor(this, R.color.profileWarning));
-            }
-            if (dotStatus != null) {
-                dotStatus.setBackgroundTintList(ColorStateList.valueOf(
-                        ContextCompat.getColor(this, R.color.profileWarning)));
-            }
         }
         // ── Connected Devices & Active Sessions ──────────────────────────────
         LinearLayout layoutDevicesSubpageList = dialogView.findViewById(R.id.layout_profile_devices_subpage_list);
@@ -1860,11 +1837,6 @@ public class MainActivity extends BaseActivity {
             startActivity(intent);
         };
 
-        View btnProfileAbout = dialogView.findViewById(R.id.btn_profile_about);
-        if (btnProfileAbout != null) {
-            btnProfileAbout.setOnClickListener(openAboutAction);
-        }
-
         View cardProfileAbout = dialogView.findViewById(R.id.card_profile_about);
         if (cardProfileAbout != null) {
             cardProfileAbout.setOnClickListener(openAboutAction);
@@ -1892,8 +1864,7 @@ public class MainActivity extends BaseActivity {
             profileWindow.setGravity(android.view.Gravity.BOTTOM);
             int densityAdjustedMargin = Math.round(16 * getResources().getDisplayMetrics().density);
             int width = getResources().getDisplayMetrics().widthPixels - (densityAdjustedMargin * 2);
-            int height = Math.round(getResources().getDisplayMetrics().heightPixels * 0.90f);
-            profileWindow.setLayout(width, height);
+            profileWindow.setLayout(width, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
         }
     }
 

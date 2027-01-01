@@ -182,7 +182,7 @@ public final class AccessibilityStalkerwareDetector {
 
         // 1. KotSafe self-exemption
         boolean isSelf = context.getPackageName().equals(t.packageName)
-                || t.packageName.startsWith("com.kotsafe.security");
+                || t.packageName.equals("com.kotsafe.security");
         if (isSelf) {
             t.isWhitelisted = true;
             t.severity = AntivirusEvidenceItem.SEVERITY_CLEAN;

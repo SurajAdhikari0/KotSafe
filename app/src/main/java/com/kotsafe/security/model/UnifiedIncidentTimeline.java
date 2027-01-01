@@ -145,7 +145,7 @@ public class UnifiedIncidentTimeline {
         // ── Builder ───────────────────────────────────────────────────────────
 
         public static class Builder {
-            final String    id          = UUID.randomUUID().toString();
+            String          id          = UUID.randomUUID().toString();
             long            timestampMs = System.currentTimeMillis();
             EventType       type        = EventType.GENERAL_ALERT;
             Severity        severity    = Severity.MEDIUM;
@@ -207,19 +207,28 @@ public class UnifiedIncidentTimeline {
     // ── Public API ────────────────────────────────────────────────────────────
 
     /** Add an event to the timeline. Thread-safe. */
+    public void recordReview(IncidentEvent event) {
+        mDb.insert(event);
+        publish(event);
+    }
+
     public void record(IncidentEvent event) {
         if (event == null) return;
 
-        synchronized (mRingBuffer) {
-            mRingBuffer.addFirst(event);
-            if (mRingBuffer.size() > MAX_EVENTS) mRingBuffer.removeLast();
-        }
-
-        // Persist asynchronously
+        // Keep a live event even if persistence fails.
         try {
             mDb.insert(event);
         } catch (Exception e) {
             Log.w(TAG, "DB insert error: " + e.getMessage());
+        }
+
+        publish(event);
+    }
+
+    private void publish(IncidentEvent event) {
+        synchronized (mRingBuffer) {
+            mRingBuffer.addFirst(event);
+            if (mRingBuffer.size() > MAX_EVENTS) mRingBuffer.removeLast();
         }
 
         // Forward to Enterprise SIEM telemetry spool if configured
@@ -278,6 +287,27 @@ public class UnifiedIncidentTimeline {
     /** Get events from DB for a specific time range (for forensic export). */
     public List<IncidentEvent> getHistoricalEvents(long fromMs, long toMs, int limit) {
         return mDb.query(fromMs, toMs, limit);
+    }
+
+    boolean hasDriftAssessment(String key) {
+        try (Cursor c = mDb.getReadableDatabase().query(TimelineDbHelper.TABLE,
+                new String[]{TimelineDbHelper.COL_ID}, TimelineDbHelper.COL_CORR_ID + "=? AND "
+                + TimelineDbHelper.COL_TITLE + "=? AND " + TimelineDbHelper.COL_SEVERITY + "=?",
+                new String[]{key,"JA4_TLS_STACK_DRIFT","LOW"},null,null,null,"1")) {
+            return c.moveToFirst();
+        }
+    }
+
+    public boolean hasCorrelation(String key) {
+        try (Cursor cursor = mDb.getReadableDatabase().query(TimelineDbHelper.TABLE,
+                new String[]{TimelineDbHelper.COL_ID}, TimelineDbHelper.COL_CORR_ID+"=?",
+                new String[]{key},null,null,null,"1")) {
+            return cursor.moveToFirst();
+        }
+    }
+
+    public List<IncidentEvent> tlsHistory(int limit) {
+        return mDb.query(0, Long.MAX_VALUE, Math.max(1, Math.min(200, limit)), true);
     }
 
     /** Persisted permission history for one package, newest first. */
@@ -508,12 +538,18 @@ public class UnifiedIncidentTimeline {
         }
 
         List<IncidentEvent> query(long fromMs, long toMs, int limit) {
+            return query(fromMs, toMs, limit, false);
+        }
+
+        List<IncidentEvent> query(long fromMs, long toMs, int limit, boolean tls) {
             List<IncidentEvent> list = new ArrayList<>();
             String sel = COL_TS + " BETWEEN ? AND ?";
+            if (tls) sel += " AND " + COL_TITLE +
+                    " IN ('JA4_TLS_STACK_DRIFT','MERCENARY_JA4_FINGERPRINT','TLS_REVIEW_V2')";
             String[] args = { String.valueOf(fromMs), String.valueOf(toMs) };
             try (Cursor c = getReadableDatabase().query(
                     TABLE, null, sel, args, null, null,
-                    COL_TS + " DESC", String.valueOf(limit))) {
+                    COL_TS + " DESC, rowid DESC", String.valueOf(limit))) {
                 while (c != null && c.moveToNext()) {
                     try {
                         IncidentEvent.Builder b = new IncidentEvent.Builder()
@@ -527,10 +563,12 @@ public class UnifiedIncidentTimeline {
                                 .risk(c.getInt(c.getColumnIndexOrThrow(COL_RISK)))
                                 .correlationId(c.getString(c.getColumnIndexOrThrow(COL_CORR_ID)))
                                 .timestamp(c.getLong(c.getColumnIndexOrThrow(COL_TS)));
+                        b.id = c.getString(c.getColumnIndexOrThrow(COL_ID));
                         list.add(b.build());
                     } catch (Exception ignored) {}
                 }
             } catch (Exception e) {
+                if (tls) throw new IllegalStateException("Timeline unavailable", e);
                 Log.w("TimelineDb", "query error: " + e.getMessage());
             }
             return list;
@@ -542,7 +580,7 @@ public class UnifiedIncidentTimeline {
             String[] args = { packageName, type.name() };
             try (Cursor c = getReadableDatabase().query(
                     TABLE, null, selection, args, null, null,
-                    COL_TS + " DESC", String.valueOf(limit))) {
+                    COL_TS + " DESC, rowid DESC", String.valueOf(limit))) {
                 while (c != null && c.moveToNext()) {
                     try {
                         IncidentEvent.Builder builder = new IncidentEvent.Builder()
@@ -556,6 +594,7 @@ public class UnifiedIncidentTimeline {
                                 .risk(c.getInt(c.getColumnIndexOrThrow(COL_RISK)))
                                 .correlationId(c.getString(c.getColumnIndexOrThrow(COL_CORR_ID)))
                                 .timestamp(c.getLong(c.getColumnIndexOrThrow(COL_TS)));
+                        builder.id = c.getString(c.getColumnIndexOrThrow(COL_ID));
                         list.add(builder.build());
                     } catch (Exception ignored) {}
                 }

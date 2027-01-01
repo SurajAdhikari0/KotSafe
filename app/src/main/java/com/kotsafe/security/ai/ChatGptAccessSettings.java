@@ -44,10 +44,12 @@ public final class ChatGptAccessSettings {
     }
 
     private static final String PREF_AUTO_APPROVE_WRITES = "chatgpt_auto_approve_writes";
+    private final Context context;
     private final SharedPreferences preferences;
 
     public ChatGptAccessSettings(Context context) {
-        preferences = context.getApplicationContext()
+        this.context = context.getApplicationContext();
+        preferences = this.context
                 .getSharedPreferences("chatgpt_access_choices", Context.MODE_PRIVATE);
     }
 
@@ -56,6 +58,8 @@ public final class ChatGptAccessSettings {
     }
 
     public void setSelected(Capability capability, boolean selected) {
+        if (!selected && capability == Capability.STATUS) ProtectionTimeline.clear(context);
+        if (!selected && capability == Capability.REPORTS) ScanReportHandoff.clear(context);
         preferences.edit().putBoolean(capability.preferenceKey(), selected).apply();
     }
 
@@ -66,6 +70,8 @@ public final class ChatGptAccessSettings {
             editor.putBoolean(capability.preferenceKey(), selected);
         }
         if (!selected) {
+            ProtectionTimeline.clear(context);
+            ScanReportHandoff.clear(context);
             editor.remove(PREF_AUTO_APPROVE_WRITES);
         }
         editor.apply();

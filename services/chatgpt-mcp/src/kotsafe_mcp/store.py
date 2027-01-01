@@ -612,11 +612,23 @@ class Store:
                     continue
             return result
 
-    def submit(self, principal, device, action, arguments, idem, freshness, ttl):
+    @staticmethod
+    def operation_capability(row):
+        capability = ACTION_CAPABILITY.get(row["action"])
+        if capability is None or row["scope"] != "kotsafe:" + capability:
+            raise Denied("Operation permission changed; submit a new request")
+        return capability
+
+    def submit(self, principal, device, action, arguments, idem, freshness, ttl,
+               admin_subjects: frozenset[str] = frozenset()):
         capability = ACTION_CAPABILITY[action]
         scope = "kotsafe:" + capability
         if scope not in principal.scopes:
             raise Denied("Required OAuth scope is missing")
+        if action == "set_exit_node_state" and (
+            "share_gps" in arguments or "local_network_full" in arguments
+        ) and not self.is_admin(principal.subject, admin_subjects):
+            raise Denied("MCP admin access is required to change host GPS sharing or full local network access")
         def run():
             now = int(self.clock())
             self.sweep_expired_locked(now, device)
@@ -629,6 +641,7 @@ class Store:
             existing = self.db.execute("SELECT * FROM operations WHERE owner=? AND device=? AND idem=?",
                                        (principal.subject, device, idem)).fetchone()
             if existing:
+                self.operation_capability(existing)
                 previous_args = json.loads(existing["arguments"])
                 if existing["action"] == "run_local_analysis":
                     previous_args.pop("evidence_capabilities", None)
@@ -687,7 +700,7 @@ class Store:
                 reject_code = None
                 reject_diag = None
                 try:
-                    self.require(row["owner"], device, ACTION_CAPABILITY[row["action"]], 75)
+                    self.require(row["owner"], device, self.operation_capability(row), 75)
                     if not self.token_active(row["owner"], row["token_jti"]) or row["token_expires"] <= now:
                         reject_code = "AUTHORIZATION_REVOKED"
                         reject_diag = "OAuth authorization revoked or expired before dispatch"
@@ -725,12 +738,13 @@ class Store:
             if row["expires"] <= now and row["status"] in ACTIVE_STATES:
                 self.sweep_expired_locked(now, device)
                 raise Denied("Operation expired")
+            self.operation_capability(row)
             if row["status"] == new_state:
                 return {"accepted": True, "duplicate": True, "status": new_state}
             allowed_next = PROGRESS_TRANSITIONS.get(row["status"], frozenset())
             if new_state not in allowed_next or row["expires"] <= now:
                 raise Denied("Invalid operation state transition")
-            self.require(row["owner"], device, ACTION_CAPABILITY[row["action"]], 120)
+            self.require(row["owner"], device, self.operation_capability(row), 120)
             if not self.token_active(row["owner"], row["token_jti"]):
                 raise Denied("Authorization revoked")
             self._record_transition_locked(
@@ -764,14 +778,28 @@ class Store:
             if row["expires"] <= now and row["status"] in ACTIVE_STATES:
                 self.sweep_expired_locked(now, device)
                 raise Denied("Operation is not accepting a result")
+            if norm_status == "SUCCEEDED" and row["action"] in {
+                "get_scan_status", "control_scan", "list_scan_jobs", "get_scan_findings",
+                "get_scan_history", "get_antivirus_diagnostics"
+            }:
+                from .contracts import ScanJobResponse, ScanPageResponse, AntivirusDiagnosticsResponse
+                from pydantic import ValidationError
+                contract = (ScanJobResponse if row["action"] in {"get_scan_status", "control_scan"}
+                            else AntivirusDiagnosticsResponse if row["action"] == "get_antivirus_diagnostics" else ScanPageResponse)
+                try:
+                    contract.model_validate(data)
+                    if row["action"] in {"get_scan_status", "control_scan"} and data["job"]["scan_job_id"] != json.loads(row["arguments"])["scan_job_id"]:
+                        raise Denied("Scan response does not match requested job")
+                except ValidationError:
+                    raise Denied("Invalid scan response contract") from None
             if row["status"] == norm_status and (row["result"] or "{}") == encoded:
-                self.require(row["owner"], device, ACTION_CAPABILITY[row["action"]], 120)
+                self.require(row["owner"], device, self.operation_capability(row), 120)
                 if not self.token_active(row["owner"], row["token_jti"]):
                     raise Denied("Authorization revoked")
                 return {"accepted": True, "duplicate": True, "status": norm_status}
             if row["status"] in TERMINAL_STATES or row["status"] == "CANCELED" or row["expires"] <= now:
                 raise Denied("Operation is not accepting a result")
-            self.require(row["owner"], device, ACTION_CAPABILITY[row["action"]], 120)
+            self.require(row["owner"], device, self.operation_capability(row), 120)
             for capability in data.get("evidence_capabilities", []):
                 if capability not in CAPABILITIES:
                     raise Denied("Invalid evidence scope")
@@ -817,7 +845,7 @@ class Store:
             if row["expires"] <= now and row["status"] in ACTIVE_STATES:
                 self.sweep_expired_locked(now, row["device"])
                 row = self.db.execute("SELECT * FROM operations WHERE id=? AND owner=?", (operation, principal.subject)).fetchone()
-            self.require(principal.subject, row["device"], ACTION_CAPABILITY[row["action"]], freshness)
+            self.require(principal.subject, row["device"], self.operation_capability(row), freshness)
             data = json.loads(row["result"]) if row["result"] else {}
             for capability in data.get("evidence_capabilities", []):
                 if "kotsafe:" + capability not in principal.scopes:

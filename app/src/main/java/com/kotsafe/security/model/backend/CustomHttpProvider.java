@@ -49,6 +49,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import com.kotsafe.security.p2p.RelayPolicy;
+import com.kotsafe.security.p2p.HybridChannel;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -95,6 +97,39 @@ public class CustomHttpProvider implements BackendProvider {
     /** Binary wire format: [0]=magic [1]=opcode [2..17]=stream UUID [18..]=payload */
     private static final byte MAGIC = (byte) 0xA7;
     private static final byte OP_DATA = 0x01;
+    private static final byte FLAG_TLS = 2;
+    private static final AtomicInteger udpDelivered = new AtomicInteger();
+    private static final AtomicInteger udpRecovery = new AtomicInteger();
+    private static final AtomicInteger hybridFailures = new AtomicInteger();
+
+    /** Count only authenticated, usable direct streams, never discovery probes. */
+    public static boolean hybridDirectActive() {
+        for (Stream st : sStreams.values()) {
+            if (st.pipe != null && st.ws == null && st.authenticated && st.current()
+                    && !st.closed && !st.closeRequested && !st.pipe.degraded()) return true;
+        }
+        return false;
+    }
+
+    public static String relayProtection() {
+        int active = 0, pending = 0, direct = 0;
+        for (Stream st : sStreams.values()) {
+            if (st.tls == null || st.closed || st.closeRequested || !st.current()) continue;
+            if (st.authenticated) {
+                active++;
+                if (st.pipe != null && st.ws == null && !st.pipe.degraded()) direct++;
+            } else pending++;
+        }
+        return RelayPolicy.mode() + " • X25519MLKEM768 active " + active
+                + " • direct " + direct + " • pending " + pending + " • failures since startup " + hybridFailures.get()
+                + (RelayPolicy.udpEnabled() ? " • UDP received " + udpDelivered.get()
+                + " • relay retries " + udpRecovery.get() : " • hybrid UDP off");
+    }
+
+    public static void resetPolicyStreams() {
+        for (Stream st : sStreams.values()) st.abort();
+    }
+
     private static final byte FLAG_PLAIN = 0x00;
     private static final byte FLAG_ENCRYPTED = 0x01;
     private static final int HEADER_LEN = 18;
@@ -115,8 +150,11 @@ public class CustomHttpProvider implements BackendProvider {
     public static synchronized void configureCipher(String room, String secret) {
         if (room != null && !room.isEmpty() && secret != null && secret.length() >= 32) {
             try {
-                sTunnelCipher = new com.kotsafe.security.p2p.TunnelCipher(secret.getBytes(StandardCharsets.UTF_8), room);
-                Log.i(TAG, "End-to-End Encryption (E2EE) activated for room=" + room);
+                com.kotsafe.security.p2p.TunnelCipher candidate =
+                        new com.kotsafe.security.p2p.TunnelCipher(secret.getBytes(StandardCharsets.UTF_8), room);
+                if (candidate.samePairing(sTunnelCipher)) return;
+                sTunnelCipher = candidate;
+                Log.i(TAG, "Paired relay configured");
             } catch (Exception e) {
                 Log.e(TAG, "Failed to configure TunnelCipher: " + e.getMessage());
                 sTunnelCipher = null;
@@ -125,6 +163,8 @@ public class CustomHttpProvider implements BackendProvider {
             sTunnelCipher = null;
             Log.i(TAG, "TunnelCipher cleared (unencrypted mode)");
         }
+        for (Stream stream : sStreams.values())
+            if (stream.pairing != sTunnelCipher) stream.abort();
     }
 
     public static com.kotsafe.security.p2p.TunnelCipher getTunnelCipher() {
@@ -139,9 +179,7 @@ public class CustomHttpProvider implements BackendProvider {
             if (!bundleUri.isEmpty()) {
                 com.kotsafe.security.p2p.SecurePairingBundle bundle =
                         com.kotsafe.security.p2p.SecurePairingBundle.parse(bundleUri);
-                if (sTunnelCipher == null || !bundle.room.equals(sTunnelCipher.getRoom())) {
-                    configureCipher(bundle.room, bundle.pairingSecret);
-                }
+                configureCipher(bundle.room, bundle.pairingSecret);
             }
         } catch (Exception ignored) {}
     }
@@ -175,12 +213,32 @@ public class CustomHttpProvider implements BackendProvider {
         }
     }
 
+    /** Binds a family-matched ephemeral address before calling protect() so Android gets a valid fd (>= 0). */
+    private static final class ProtectedSocket extends Socket {
+        private volatile boolean mProtected = false;
+
+        @Override
+        public void connect(java.net.SocketAddress endpoint, int timeout) throws IOException {
+            if (!isBound() && endpoint instanceof InetSocketAddress) {
+                InetAddress addr = ((InetSocketAddress) endpoint).getAddress();
+                if (addr instanceof java.net.Inet6Address) {
+                    bind(new InetSocketAddress("::", 0));
+                } else {
+                    bind(new InetSocketAddress("0.0.0.0", 0));
+                }
+            }
+            if (!mProtected && isBound()) {
+                mProtected = true;
+                protect(this);
+            }
+            super.connect(endpoint, timeout);
+        }
+    }
+
     /** Makes OkHttp create protected sockets so the relay link never re-enters tun0. */
     private static final class ProtectedSocketFactory extends SocketFactory {
         @Override public Socket createSocket() throws IOException {
-            Socket s = new Socket();
-            protect(s);
-            return s;
+            return new ProtectedSocket();
         }
         @Override public Socket createSocket(String host, int port) throws IOException {
             Socket s = createSocket();
@@ -190,6 +248,7 @@ public class CustomHttpProvider implements BackendProvider {
         @Override public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
             Socket s = createSocket();
             s.bind(new InetSocketAddress(localHost, localPort));
+            protect(s);
             s.connect(new InetSocketAddress(host, port));
             return s;
         }
@@ -201,6 +260,7 @@ public class CustomHttpProvider implements BackendProvider {
         @Override public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
             Socket s = createSocket();
             s.bind(new InetSocketAddress(localAddress, localPort));
+            protect(s);
             s.connect(new InetSocketAddress(address, port));
             return s;
         }
@@ -208,9 +268,47 @@ public class CustomHttpProvider implements BackendProvider {
 
     // ------------------------------------------------------------ stream state
 
-    private static final class Stream {
+    interface DatagramSender {
+        boolean send(String room, String id, byte[] packet);
+    }
+
+    public static void handleHybridPacket(String id, byte[] data, boolean host) {
+        Stream stream = sStreams.get(id);
+        if (stream == null && host && RelayPolicy.udpEnabled() && DirectPipe.opening(data)) {
+            stream = acceptDirect(id);
+        }
+        if (stream == null || stream.host != host) return;
+        if (stream.pipe != null) stream.packet(data,false);
+        else stream.receiveDatagram(data);
+    }
+
+    private static long now() { return TimeUnit.NANOSECONDS.toMillis(System.nanoTime()); }
+    private static final byte PIPE = 3;
+    private static long admissionTime;
+    private static int admissions;
+    private static synchronized Stream acceptDirect(String id) {
+        if (sTunnelCipher == null || sStreams.size() >= 256) return null;
+        if (now() - admissionTime >= 1000) { admissions = 0; admissionTime = now(); }
+        if (++admissions > 32) return null;
+        Stream st = new Stream(id,null,null,"host_" + sTunnelCipher.getRoom());
+        try {
+            st.prepare(true);
+            st.enablePipe();
+            Stream other = sStreams.putIfAbsent(id,st);
+            if (other != null) return other;
+            st.startTls();
+            return st;
+        } catch (Exception e) { st.fail(); return null; }
+    }
+
+    private static boolean directReady() {
+        return RelayPolicy.udpEnabled() &&
+                com.kotsafe.security.p2p.DirectPunchCoordinator.getInstance().isDirectReady();
+    }
+
+    static final class Stream {
         final String id;
-        final WebSocket ws;
+        volatile WebSocket ws;
         final String token;
         final AtomicInteger unacked = new AtomicInteger();
         final Object credit = new Object();
@@ -220,6 +318,277 @@ public class CustomHttpProvider implements BackendProvider {
         volatile Socket socket;
         volatile boolean closeRequested;
         volatile boolean closed;
+
+        final long epoch = RelayPolicy.generation();
+        final boolean standard = RelayPolicy.standard();
+        final com.kotsafe.security.p2p.TunnelCipher pairing = sTunnelCipher;
+        HybridChannel tls;
+        volatile boolean authenticated;
+        boolean current() {
+            return epoch == RelayPolicy.generation() && standard == RelayPolicy.standard()
+                    && (standard || pairing == sTunnelCipher);
+        }
+
+        private boolean host;
+        // Frame counters refer to complete TLS output batches, including handshake flights.
+        private long sent, received;
+        private byte[] lastDirect, pending, receipt;
+        private boolean relayOnly;
+        private static final int MAX_WIRE = 1100;
+        private static final byte RECORD = 1, RECEIPT = 2;
+        DatagramSender udp = (room, stream, packet) ->
+                com.kotsafe.security.p2p.DirectPunchCoordinator.getInstance().sendHybrid(room,stream,packet);
+
+        void prepare(boolean host) throws Exception {
+            this.host = host;
+            if (!standard) {
+                if (pairing == null || !((host ? "host_" : "client_") + pairing.getRoom()).equals(token))
+                    throw new IOException("Unbound relay token");
+                tls = RelayPolicy.open(host, pairing, id);
+            }
+            if (!current()) throw new IOException("Policy changed");
+        }
+
+        volatile DirectPipe pipe;
+        private java.util.concurrent.ScheduledFuture<?> timer;
+        private boolean bridgeStarted;
+        private boolean switchRequested;
+
+        void enablePipe() {
+            pipe = new DirectPipe(this::emit, this::acceptTls, now());
+        }
+
+        private void emit(byte[] bytes) throws IOException {
+            if (!current() || closed || closeRequested) throw new IOException("Stream retired");
+            if (ws != null) {
+                writeFrame(PIPE,bytes);
+            } else if (RelayPolicy.udpEnabled()) {
+                udp.send(pairing.getRoom(),id,bytes);
+            }
+        }
+
+        private synchronized void tick() {
+            if (closed || closeRequested || sStreams.get(id) != this) {
+                if (timer != null) timer.cancel(false);
+                return;
+            }
+            try {
+                if (!current()) { abort(); return; }
+                pipe.tick(now());
+                if (authenticated && ws == null && (pipe.degraded() || switchRequested || !RelayPolicy.udpEnabled())) {
+                    if (host) {
+                        // Ask the client to open a relay pipe. Total path loss also trips its timer.
+                        emit(new byte[]{21,0,0,0,0,0,0,0,1});
+                    } else {
+                        Link link = sLinks.get(token);
+                        if (link == null) return;
+                        WebSocket route = link.ws;
+                        if (route == null) { link.ensureConnected(); return; }
+                        if (!route.send(new JSONObject().put("type","pipe_open").put("token",token)
+                                .put("streamId",id).toString())) return;
+                        attachRelay(route);
+                    }
+                }
+            } catch (Exception e) { fail(); }
+        }
+
+        synchronized void attachRelay(WebSocket route) throws IOException {
+            if (pipe == null || ws != null || !authenticated || !current() || closed || closeRequested) return;
+            ws = route;
+            pipe.useRelay(now());
+            udpRecovery.incrementAndGet();
+        }
+
+        synchronized void packet(byte[] data, boolean relay) {
+            if (pipe == null || closed || closeRequested || !current() || relay != (ws != null)) return;
+            if (!relay && !RelayPolicy.udpEnabled()) return;
+            try {
+                if (!relay && !host && data.length == 9 && data[0] == 21) {
+                    switchRequested = true;
+                    return;
+                }
+                pipe.receive(data,now());
+                if (pipe.finished()) {
+                    sStreams.remove(id,this);
+                    markClosed();
+                    return;
+                }
+                if (authenticated && !host && ws == null && !bridgeStarted) {
+                    bridgeStarted = true;
+                    if (sStreams.get(id) == this)
+                        com.kotsafe.security.p2p.GatewayTelemetry.getInstance().setHostOnline(true);
+                }
+                if (host && authenticated && !bridgeStarted && sStreams.get(id) == this) {
+                    bridgeStarted = true;
+                    bridgeHost(this);
+                }
+                notifyAll();
+            } catch (Exception e) { fail(); }
+        }
+
+        synchronized boolean awaitDirect() throws InterruptedException {
+            long until = now() + 3500;
+            while (!closed && !closeRequested && (!authenticated || !pipe.idle())) {
+                long left = until - now();
+                if (left <= 0) return false;
+                wait(left);
+            }
+            return authenticated && current() && !closed && !closeRequested && pipe.idle();
+        }
+
+        synchronized void startTls() throws IOException {
+            if (pipe != null) timer = sScheduler.scheduleWithFixedDelay(this::tick,100,100,TimeUnit.MILLISECONDS);
+            if (tls == null) return;
+            sendTls(tls.drain());
+            sScheduler.schedule(() -> {
+                synchronized (this) {
+                    if (!authenticated && !closed && !closeRequested && sStreams.get(id) == this) fail();
+                }
+            }, 12, TimeUnit.SECONDS);
+        }
+
+        private void sendTls(byte[] wire) throws IOException {
+            if (wire.length == 0) return;
+            if (pipe != null) { pipe.write(wire,now()); return; }
+            // A TLS control response must never overtake an unacknowledged application record.
+            if (pending != null) retryRelay();
+            sent++;
+            writeRelay(wire);
+        }
+
+        private void writeRelay(byte[] wire) throws IOException { writeFrame(FLAG_TLS,wire); }
+
+        private void writeFrame(byte flag,byte[] wire) throws IOException {
+            if (!current() || closed || closeRequested) throw new IOException("Relay unavailable");
+            UUID u = UUID.fromString(id);
+            ByteBuffer frame = ByteBuffer.allocate(HEADER_LEN + 1 + wire.length);
+            frame.put(MAGIC).put(OP_DATA).putLong(u.getMostSignificantBits()).putLong(u.getLeastSignificantBits());
+            frame.put(flag).put(wire);
+            if (!ws.send(ByteString.of(frame.array(), 0, frame.capacity()))) throw new IOException("Relay full");
+        }
+
+        synchronized void receiveTls(byte[] frame) {
+            try {
+                if (!current() || closed || closeRequested || frame[HEADER_LEN] != FLAG_TLS)
+                    throw new IOException("Unexpected relay framing");
+                byte[] wire = Arrays.copyOfRange(frame, HEADER_LEN + 1, frame.length);
+                // A lost receipt causes an exact ciphertext retry on the ordered relay.
+                if (lastDirect != null && Arrays.equals(lastDirect, wire)) {
+                    lastDirect = null;
+                    return;
+                }
+                lastDirect = null;
+                acceptTls(wire);
+            } catch (Exception e) { fail(); }
+        }
+
+        private void acceptTls(byte[] wire) throws IOException {
+            byte[] plain = tls.receive(wire, 0, wire.length);
+            received++;
+            sendTls(tls.drain());
+            authenticated = tls.ready();
+            if (authenticated) notifyAll();
+            if (plain.length > 0) {
+                if (pipe != null && pendingWrites.size() >= 128) throw new IOException("Local socket stalled");
+                if (pipe != null && ws == null) udpDelivered.incrementAndGet();
+                enqueueWrite(plain,0,plain.length);
+            }
+        }
+
+        // A digest identifies delivery only. The TLS record layer authenticates application bytes.
+        private static byte[] receipt(long number, byte[] wire) throws Exception {
+            return ByteBuffer.allocate(41).put(RECEIPT).putLong(number)
+                    .put(java.security.MessageDigest.getInstance("SHA-256").digest(wire)).array();
+        }
+
+        // TLSCiphertext header, one complete TLS 1.3 record only. KeyUpdate batches stay ordered.
+        private static boolean singleRecord(byte[] wire) {
+            return wire.length >= 22 && wire.length <= MAX_WIRE && wire[0] == 23
+                    && wire[1] == 3 && wire[2] == 3
+                    && (((wire[3] & 255) << 8) | (wire[4] & 255)) == wire.length - 5;
+        }
+
+        synchronized void receiveDatagram(byte[] packet) {
+            if (!authenticated || !current() || closed || closeRequested || !RelayPolicy.udpEnabled()
+                    || packet.length < 10 || packet.length > MAX_WIRE + 9) return;
+            try {
+                ByteBuffer frame = ByteBuffer.wrap(packet);
+                byte kind = frame.get();
+                long number = frame.getLong();
+                if (kind == RECEIPT) {
+                    if (pending != null && Arrays.equals(receipt, packet)) {
+                        pending = receipt = null;
+                        notifyAll();
+                    }
+                    return;
+                }
+                if (kind != RECORD || number != received + 1) return;
+                byte[] wire = Arrays.copyOfRange(packet,9,packet.length);
+                if (!singleRecord(wire)) return;
+                // BC can decrypt in place. Preserve ciphertext for the receipt and relay replay check.
+                acceptTls(wire.clone());
+                lastDirect = wire;
+                udpDelivered.incrementAndGet();
+                udp.send(pairing.getRoom(), id, receipt(number,wire));
+            } catch (Exception e) { fail(); }
+        }
+
+        private void retryRelay() throws IOException {
+            byte[] wire = pending;
+            pending = receipt = null;
+            relayOnly = true;
+            udpRecovery.incrementAndGet();
+            notifyAll();
+            writeRelay(wire);
+        }
+
+        synchronized void transmit(byte[] data, int n) throws Exception {
+            if (!authenticated && !closed && !closeRequested) wait(13000);
+            if (!authenticated || !current() || closed || closeRequested)
+                throw new IOException("Relay authentication required");
+            byte[] wire = tls.send(data,n);
+            if (pipe != null) {
+                pipe.write(wire,now());
+                while (!pipe.idle() && !closed && !closeRequested && current()) wait(1000);
+                if (!current() || closeRequested || closed) throw new IOException("Direct stream closed");
+                return;
+            }
+            if (!relayOnly && singleRecord(wire) && RelayPolicy.udpEnabled()) {
+                byte[] packet = ByteBuffer.allocate(9 + wire.length).put(RECORD).putLong(++sent).put(wire).array();
+                pending = wire;
+                receipt = receipt(sent,wire);
+                if (!udp.send(pairing.getRoom(),id,packet)) {
+                    pending = receipt = null;
+                    writeRelay(wire);
+                    return;
+                }
+                long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(300);
+                while (pending != null && current() && !closed && !closeRequested) {
+                    long left = until - System.nanoTime();
+                    if (left <= 0) break;
+                    TimeUnit.NANOSECONDS.timedWait(this,left);
+                }
+                if (pending != null) retryRelay();
+            } else sendTls(wire);
+        }
+
+        void fail() {
+            hybridFailures.incrementAndGet();
+            abort();
+        }
+
+        synchronized void abort() {
+            sStreams.remove(id, this);
+            if (timer != null) timer.cancel(false);
+            closed = true;
+            closeRequested = true;
+            pendingWrites.clear();
+            notifyAll();
+            synchronized (credit) { credit.notifyAll(); }
+            if (tls != null) tls.close();
+            if (socket != null) try { socket.close(); } catch (Exception ignored) {}
+            if (ws != null) sendClose(ws, token, id);
+        }
 
         Stream(String id, Socket socket, WebSocket ws, String token) {
             this.id = id; this.socket = socket; this.ws = ws; this.token = token;
@@ -269,7 +638,7 @@ public class CustomHttpProvider implements BackendProvider {
                                 totalWritten += chunk.length;
                             }
                             out.flush();
-                            if (ws != null && totalWritten > 0) {
+                            if (pipe == null && ws != null && totalWritten > 0) {
                                 // Build ack as a literal string to avoid JSONObject allocation
                                 // on every 64KB data frame. Saves 2-3 GC-able objects per chunk.
                                 ws.send("{\"type\":\"pipe_ack\",\"token\":\"" + token
@@ -325,7 +694,13 @@ public class CustomHttpProvider implements BackendProvider {
             synchronized (credit) { credit.notifyAll(); }
         }
 
-        void markClosed() {
+        synchronized void markClosed() {
+            if (timer != null) timer.cancel(false);
+            if (pipe != null && !closeRequested && !closed) {
+                try { pipe.finish(); } catch (IOException ignored) {}
+            }
+            notifyAll();
+            if (tls != null) tls.close();
             closeRequested = true;
             synchronized (credit) { credit.notifyAll(); }
             flushPendingWrites();
@@ -511,6 +886,7 @@ public class CustomHttpProvider implements BackendProvider {
         volatile List<Candidate> pendingCandidates;
         final AtomicBoolean connecting = new AtomicBoolean(false);
         final AtomicBoolean shutdown = new AtomicBoolean(false);
+        final java.util.concurrent.atomic.AtomicInteger dialGen = new java.util.concurrent.atomic.AtomicInteger(0);
         volatile int backoffMs = 1000;
         volatile long lastDialAttempt = 0L;
         volatile long lastErrorLogTime = 0L;
@@ -526,10 +902,11 @@ public class CustomHttpProvider implements BackendProvider {
             long now = System.currentTimeMillis();
             if (now - lastDialAttempt < backoffMs) return;
             if (!connecting.compareAndSet(false, true)) return;
-            dial();
+            dial(dialGen.incrementAndGet());
         }
 
-        private void dial() {
+        private void dial(int gen) {
+            if (shutdown.get() || gen != dialGen.get()) return;
             lastDialAttempt = System.currentTimeMillis();
             Request request = new Request.Builder()
                     .url(wsUrl())
@@ -539,6 +916,10 @@ public class CustomHttpProvider implements BackendProvider {
             mHttp.newWebSocket(request, new WebSocketListener() {
                 @Override
                 public void onOpen(@NonNull WebSocket webSocket, @NonNull Response response) {
+                    if (shutdown.get() || gen != dialGen.get()) {
+                        try { webSocket.close(1000, "superseded"); } catch (Exception ignored) {}
+                        return;
+                    }
                     Log.i(TAG, "Relay link open (token=" + redactToken(token) + ", host=" + isHost + ")");
                     ws = webSocket;
                     connecting.set(false);
@@ -552,24 +933,28 @@ public class CustomHttpProvider implements BackendProvider {
 
                 @Override
                 public void onMessage(@NonNull WebSocket webSocket, @NonNull String text) {
+                    if (gen != dialGen.get()) return;
                     handleControl(webSocket, text);
                 }
 
                 @Override
                 public void onMessage(@NonNull WebSocket webSocket, @NonNull ByteString bytes) {
+                    if (gen != dialGen.get()) return;
                     handleData(bytes);
                 }
 
                 @Override
                 public void onClosed(@NonNull WebSocket webSocket, int code, @NonNull String reason) {
+                    if (gen != dialGen.get()) return;
                     Log.i(TAG, "Relay link closed: " + code + " " + reason);
                     stopPing();
                     ws = null;
-                    scheduleReconnect();
+                    scheduleReconnect(gen);
                 }
 
                 @Override
                 public void onFailure(@NonNull WebSocket webSocket, @NonNull Throwable t, Response response) {
+                    if (gen != dialGen.get()) return;
                     long now = System.currentTimeMillis();
                     if (now - lastErrorLogTime > 10_000) {
                         Log.w(TAG, "Relay link unreachable (" + t.getMessage() + "), backing off " + (backoffMs / 1000) + "s");
@@ -579,7 +964,7 @@ public class CustomHttpProvider implements BackendProvider {
                     ws = null;
                     CandidateListener l = listener;
                     if (l != null) l.onError("Relay unreachable: " + t.getMessage());
-                    scheduleReconnect();
+                    scheduleReconnect(gen);
                 }
             });
         }
@@ -606,19 +991,19 @@ public class CustomHttpProvider implements BackendProvider {
             }
         }
 
-        private void scheduleReconnect() {
-            if (shutdown.get()) {
+        private void scheduleReconnect(int gen) {
+            if (shutdown.get() || gen != dialGen.get()) {
                 connecting.set(false);
                 return;
             }
             int delay = backoffMs;
             backoffMs = Math.min(backoffMs * 2, 60_000);
             sScheduler.schedule(() -> {
-                if (shutdown.get()) {
+                if (shutdown.get() || gen != dialGen.get()) {
                     connecting.set(false);
                     return;
                 }
-                dial();
+                dial(gen);
             }, delay, TimeUnit.MILLISECONDS);
         }
 
@@ -669,6 +1054,7 @@ public class CustomHttpProvider implements BackendProvider {
         void forceReconnect() {
             if (shutdown.get()) return;
             Log.i(TAG, "Link.forceReconnect: cycling WebSocket for token=" + redactToken(token));
+            dialGen.incrementAndGet();
             WebSocket oldWs = ws;
             ws = null;
             connecting.set(false);
@@ -680,11 +1066,11 @@ public class CustomHttpProvider implements BackendProvider {
             }
             for (Map.Entry<String, Stream> e : sStreams.entrySet()) {
                 Stream st = e.getValue();
-                if (st != null && (st.ws == null || st.ws == oldWs)) {
+                if (st != null && (st.ws == oldWs || st.ws == null) && !(st.pipe != null && st.ws == null)) {
+                    sStreams.remove(e.getKey(),st);
                     st.markClosed();
                 }
             }
-            sStreams.clear();
             ensureConnected();
         }
 
@@ -699,13 +1085,12 @@ public class CustomHttpProvider implements BackendProvider {
 
         private void handleHostDropped() {
             Log.w(TAG, "Personal Gateway Exit Node disconnected!");
-            for (Map.Entry<String, Stream> entry : sStreams.entrySet()) {
-                Stream st = entry.getValue();
-                if (st != null) {
-                    st.markClosed();
-                }
+            boolean hasDirect = false;
+            for (Stream st : sStreams.values()) {
+                if (st.pipe != null && st.ws == null) { hasDirect = true; continue; }
+                if (token.equals(st.token) && sStreams.remove(st.id,st)) st.markClosed();
             }
-            sStreams.clear();
+            if (hasDirect || directReady()) return;
 
             if (!isHost) {
                 CaptureService vpn = CaptureService.getInstance();
@@ -833,7 +1218,16 @@ public class CustomHttpProvider implements BackendProvider {
                     case "pipe_open": {
                         // Host side only: bridge this stream into the local SOCKS5 exit node.
                         String streamId = msg.optString("streamId");
-                        if (streamId.isEmpty() || sStreams.containsKey(streamId)) return;
+                        if (!isHost || streamId.length() != 36) return;
+                        Stream prior = sStreams.get(streamId);
+                        if (prior != null) {
+                            if (prior.host && prior.pipe != null && token.equals(prior.token)) {
+                                try { prior.attachRelay(sock); } catch (IOException ex) { prior.fail(); }
+                            }
+                            return;
+                        }
+                        try { if (!UUID.fromString(streamId).toString().equals(streamId)) return; }
+                        catch (IllegalArgumentException invalid) { return; }
                         openHostStream(sock, token, streamId);
                         return;
                     }
@@ -855,8 +1249,8 @@ public class CustomHttpProvider implements BackendProvider {
                     case "pipe_reject": {
                         String streamId = msg.optString("streamId");
                         Log.w(TAG, "Relay rejected stream " + streamId + ": " + msg.optString("reason"));
-                        Stream st = sStreams.remove(streamId);
-                        if (st != null) st.markClosed();
+                        Stream st = sStreams.get(streamId);
+                        if (st != null && st.ws == sock && sStreams.remove(streamId,st)) st.markClosed();
                         CandidateListener l = listener;
                         if ("no_host_online".equals(msg.optString("reason"))) {
                             com.kotsafe.security.p2p.GatewayTelemetry.getInstance().setHostOnline(false);
@@ -867,8 +1261,8 @@ public class CustomHttpProvider implements BackendProvider {
                     }
 
                     case "pipe_close": {
-                        Stream st = sStreams.remove(msg.optString("streamId"));
-                        if (st != null) st.markClosed();
+                        Stream st = sStreams.get(msg.optString("streamId"));
+                        if (st != null && st.ws == sock && sStreams.remove(st.id,st)) st.markClosed();
                         return;
                     }
 
@@ -923,6 +1317,21 @@ public class CustomHttpProvider implements BackendProvider {
             if (b.length <= HEADER_LEN) return;
 
             byte flag = b[HEADER_LEN];
+            if (st.ws != this.ws || st.closeRequested) return;
+            if (st.pipe != null) {
+                if (flag != PIPE || b.length > HEADER_LEN + 1 + DirectPipe.CHUNK + 9) { st.fail(); return; }
+                st.packet(Arrays.copyOfRange(b,HEADER_LEN+1,b.length),true);
+                return;
+            }
+            if (st.tls != null) {
+                st.receiveTls(b);
+                return;
+            }
+            if (!st.current() || !st.standard || st.pairing != sTunnelCipher || flag == FLAG_TLS ||
+                    (sTunnelCipher != null && flag != FLAG_ENCRYPTED)) {
+                st.abort();
+                return;
+            }
             if (flag == FLAG_ENCRYPTED) {
                 com.kotsafe.security.p2p.TunnelCipher cipher = sTunnelCipher;
                 if (cipher != null) {
@@ -966,8 +1375,8 @@ public class CustomHttpProvider implements BackendProvider {
         return arr;
     }
 
-    private static byte[] frame(String streamId, byte[] buf, int len, boolean isHost) {
-        com.kotsafe.security.p2p.TunnelCipher cipher = sTunnelCipher;
+    private static byte[] frame(String streamId, byte[] buf, int len, boolean isHost,
+                                com.kotsafe.security.p2p.TunnelCipher cipher) {
         if (cipher != null) {
             String direction = isHost ? com.kotsafe.security.p2p.TunnelCipher.EXIT_TO_CLIENT : com.kotsafe.security.p2p.TunnelCipher.CLIENT_TO_EXIT;
             try {
@@ -983,7 +1392,7 @@ public class CustomHttpProvider implements BackendProvider {
                 System.arraycopy(ciphertext, 0, out, HEADER_LEN + 1, ciphertext.length);
                 return out;
             } catch (Exception e) {
-                Log.e(TAG, "Cipher seal failed: " + e.getMessage());
+                throw new IllegalStateException("Relay encryption failed", e);
             }
         }
 
@@ -1030,6 +1439,11 @@ public class CustomHttpProvider implements BackendProvider {
                 int read;
                 while (!st.closed && (read = in.read(buf)) != -1) {
                     if (read == 0) continue;
+                    if (st.pipe != null) {
+                        st.transmit(buf,read);
+                        com.kotsafe.security.p2p.GatewayTelemetry.getInstance().recordBytes(0,read);
+                        continue;
+                    }
                     st.acquire(read);
                     WebSocket sock = st.ws;
                     if (sock == null) break;
@@ -1042,8 +1456,13 @@ public class CustomHttpProvider implements BackendProvider {
                         }
                     }
                     if (st.closed) break;
-                    byte[] packet = frame(st.id, buf, read, isHost);
-                    if (!sock.send(ByteString.of(packet, 0, packet.length))) break;
+                    if (st.closeRequested || !st.current()) break;
+                    if (st.tls != null) st.transmit(buf, read);
+                    else {
+                        if (!st.standard || st.pairing != sTunnelCipher) break;
+                        byte[] packet = frame(st.id, buf, read, isHost, st.pairing);
+                        if (!sock.send(ByteString.of(packet, 0, packet.length))) break;
+                    }
                     com.kotsafe.security.p2p.GatewayTelemetry.getInstance().recordBytes(0, read);
                 }
             }
@@ -1060,8 +1479,18 @@ public class CustomHttpProvider implements BackendProvider {
     /** Host side: a remote client opened a stream — wire it to the local SOCKS5 engine. */
     private static void openHostStream(WebSocket ws, String token, String streamId) {
         Stream st = new Stream(streamId, null, ws, token);
-        sStreams.put(streamId, st);
+        st.relayOnly = !st.standard;
+        try {
+            st.prepare(true);
+            if (sStreams.putIfAbsent(streamId, st) != null) return;
+            st.startTls();
+        } catch (Exception e) { st.fail(); return; }
 
+        bridgeHost(st);
+    }
+
+    private static void bridgeHost(Stream st) {
+        String streamId = st.id;
         sRelayExecutor.execute(() -> {
             Socket exitNode = null;
             try {
@@ -1089,7 +1518,7 @@ public class CustomHttpProvider implements BackendProvider {
                 Log.w(TAG, "Host could not reach local exit node: " + e.getMessage());
                 sStreams.remove(streamId);
                 st.markClosed();
-                sendClose(ws, token, streamId);
+                sendClose(st.ws, st.token, streamId);
                 if (exitNode != null) try { exitNode.close(); } catch (Exception ignored) {}
             }
         });
@@ -1113,8 +1542,10 @@ public class CustomHttpProvider implements BackendProvider {
             com.kotsafe.security.p2p.SecurePairingBundle bundle =
                     com.kotsafe.security.p2p.SecurePairingBundle.parse(bundleUri);
 
+            if (directReady()) return;
+            Candidate pinned = RelayPolicy.peer(bundle.room);
             com.kotsafe.security.p2p.DirectPunchCoordinator.getInstance().startClientPunch(
-                    candidates,
+                    pinned == null ? candidates : java.util.Collections.singletonList(pinned),
                     bundle.room,
                     bundle.pairingSecret,
                     new com.kotsafe.security.p2p.DirectPunchCoordinator.DirectPathListener() {
@@ -1131,6 +1562,11 @@ public class CustomHttpProvider implements BackendProvider {
                         }
 
                         @Override
+                        public void onHybridPacket(String streamId, byte[] payload) {
+                            handleHybridPacket(streamId, payload, false);
+                        }
+
+                        @Override
                         public void onDirectDataReceived(String streamId, byte[] encryptedData) {
                             handleDirectIncomingData(streamId, encryptedData, false);
                         }
@@ -1142,6 +1578,7 @@ public class CustomHttpProvider implements BackendProvider {
     }
 
     public static void handleDirectIncomingData(String streamId, byte[] encryptedData, boolean isHost) {
+        if (!RelayPolicy.standard()) return;
         com.kotsafe.security.p2p.TunnelCipher cipher = sTunnelCipher;
         if (cipher == null) return;
         String peerDirection = isHost ? com.kotsafe.security.p2p.TunnelCipher.CLIENT_TO_EXIT : com.kotsafe.security.p2p.TunnelCipher.EXIT_TO_CLIENT;
@@ -1156,6 +1593,7 @@ public class CustomHttpProvider implements BackendProvider {
                 }
                 return;
             }
+            if (!RelayPolicy.standard() || (st != null && (!st.standard || !st.current()))) return;
             if (st == null && isHost) {
                 openHostStreamDirect(streamId, plaintext);
             } else if (st != null && !st.closed) {
@@ -1168,7 +1606,7 @@ public class CustomHttpProvider implements BackendProvider {
 
     private static void openHostStreamDirect(String streamId, byte[] initialPlaintext) {
         Stream st = new Stream(streamId, null, null, null);
-        sStreams.put(streamId, st);
+        if (!st.standard || !st.current() || sStreams.putIfAbsent(streamId, st) != null) return;
         if (initialPlaintext != null && initialPlaintext.length > 0) {
             st.enqueueWrite(initialPlaintext, 0, initialPlaintext.length);
         }
@@ -1204,12 +1642,12 @@ public class CustomHttpProvider implements BackendProvider {
             Socket s = st.socket;
             if (s == null) return;
             InputStream in = s.getInputStream();
-            while (!st.closed && com.kotsafe.security.p2p.DirectPunchCoordinator.getInstance().isDirectReady()) {
+            while (st.standard && st.current() && !st.closed && com.kotsafe.security.p2p.DirectPunchCoordinator.getInstance().isDirectReady()) {
                 int n = in.read(buf);
                 if (n < 0) break;
                 if (n == 0) continue;
 
-                if (cipher != null) {
+                if (cipher != null && st.current() && !st.closed) {
                     byte[] ciphertext = cipher.sealBytes(st.id, direction, buf, 0, n);
                     boolean sent = com.kotsafe.security.p2p.DirectPunchCoordinator.getInstance().sendDirectData(st.id, ciphertext);
                     if (!sent) {
@@ -1241,7 +1679,8 @@ public class CustomHttpProvider implements BackendProvider {
             sLinks.put(token, l);
         }
         if (listener != null) l.listener = listener;
-        l.ensureConnected();
+        if (isHost || sTunnelCipher == null || RelayPolicy.peer(sTunnelCipher.getRoom()) == null)
+            l.ensureConnected();
         return l;
     }
 
@@ -1475,9 +1914,37 @@ public class CustomHttpProvider implements BackendProvider {
 
         if (sRelayServerRunning && sRelayServerSocket != null && !sRelayServerSocket.isClosed()
                 && sRelayPort == localPort) {
-            sRelayToken = pairingToken;
-            link(pairingToken, false, null);
-            Log.i(TAG, "Relay loopback updated with active pairing: " + redactToken(pairingToken));
+            boolean tokenChanged = !pairingToken.equals(sRelayToken);
+            if (tokenChanged) {
+                String oldToken = sRelayToken;
+                sRelayToken = pairingToken;
+                if (oldToken != null) {
+                    Link oldLink = sLinks.remove(oldToken);
+                    if (oldLink != null) {
+                        try { oldLink.close(); } catch (Exception ignored) {}
+                    }
+                }
+                for (Map.Entry<String, Stream> e : sStreams.entrySet()) {
+                    Stream st = e.getValue();
+                    if (st != null && (oldToken == null || oldToken.equals(st.token))) {
+                        sStreams.remove(e.getKey(), st);
+                        st.markClosed();
+                    }
+                }
+                com.kotsafe.security.p2p.GatewayTelemetry.getInstance().resetHostGraceForSwitch();
+                Link nextLink = link(pairingToken, false, null);
+                nextLink.forceReconnect();
+                probeConfiguredHost();
+                Log.i(TAG, "Relay loopback switched to active pairing: " + redactToken(pairingToken));
+            } else {
+                Link activeLink = link(pairingToken, false, null);
+                if (activeLink.ws == null && activeLink.backoffMs > 2000) {
+                    activeLink.forceReconnect();
+                } else {
+                    activeLink.ensureConnected();
+                }
+                Log.i(TAG, "Relay loopback updated with active pairing: " + redactToken(pairingToken));
+            }
             return sRelayPort;
         }
 
@@ -1506,6 +1973,7 @@ public class CustomHttpProvider implements BackendProvider {
             sRelayPort = srv.getLocalPort();
 
             link(pairingToken, false, null);
+            probeConfiguredHost();
 
             Context appCtx = (com.kotsafe.security.CaptureService.getInstance() != null)
                     ? com.kotsafe.security.CaptureService.getInstance().getApplicationContext()
@@ -1563,11 +2031,51 @@ public class CustomHttpProvider implements BackendProvider {
         }
     }
 
+    private static long lastProbe;
+    private static synchronized void probeConfiguredHost() {
+        if (directReady() || sTunnelCipher == null || now()-lastProbe < 2000) return;
+        Candidate peer = RelayPolicy.peer(sTunnelCipher.getRoom());
+        if (peer != null) {
+            lastProbe = now();
+            attemptDirectPunch(java.util.Collections.singletonList(peer));
+        }
+    }
+
     private void handleLocalConnection(Link clientLink, String pairingToken, Socket clientSock) {
         sRelayExecutor.execute(() -> {
             try {
+                if (RelayPolicy.udpEnabled()) {
+                    probeConfiguredHost();
+                    for (int i=0; i<20 && !directReady() && sRelayServerRunning; i++) Thread.sleep(50);
+                    if (directReady()) {
+                        String id = UUID.randomUUID().toString();
+                        Stream direct = new Stream(id,null,null,pairingToken);
+                        try {
+                            direct.prepare(false);
+                            direct.enablePipe();
+                            sStreams.put(id,direct);
+                            direct.startTls();
+                            if (direct.awaitDirect()) {
+                                direct.setConnectedSocket(clientSock);
+                                pumpToRelay(direct,false);
+                                return;
+                            }
+                            // Only a transport timeout can retry. Never replay application bytes.
+                            if (direct.closed || direct.closeRequested || !direct.current())
+                                throw new IOException("Direct authentication failed");
+                            udpRecovery.incrementAndGet();
+                        } finally {
+                            if (direct.socket == null) direct.abort();
+                        }
+                    }
+                }
                 if (clientLink.ws == null) {
                     clientLink.ensureConnected();
+                    boolean waitForDial = clientLink.connecting.get() || clientLink.backoffMs <= 2000;
+                    if (!waitForDial) {
+                        try { clientSock.close(); } catch (Exception ignored) {}
+                        return;
+                    }
                     for (int i = 0; i < 15 && clientLink.ws == null && sRelayServerRunning; i++) {
                         try {
                             Thread.sleep(100);
@@ -1614,9 +2122,11 @@ public class CustomHttpProvider implements BackendProvider {
     private void beginClientStream(WebSocket sock, String pairingToken, String streamId, Socket clientSock) {
         try {
             Stream st = new Stream(streamId, clientSock, sock, pairingToken);
+            st.relayOnly = !st.standard;
+            st.prepare(false);
             sStreams.put(streamId, st);
 
-            if (com.kotsafe.security.p2p.DirectPunchCoordinator.getInstance().isDirectReady()) {
+            if (st.standard && st.current() && com.kotsafe.security.p2p.DirectPunchCoordinator.getInstance().isDirectReady()) {
                 Log.i(TAG, "⚡ Routing stream " + streamId + " directly over P2P UDP (VPS Bypassed)");
                 sRelayExecutor.execute(() -> pumpToDirectUdp(st, false));
             } else {
@@ -1625,10 +2135,12 @@ public class CustomHttpProvider implements BackendProvider {
                         .put("token", pairingToken)
                         .put("streamId", streamId)
                         .toString());
+                st.startTls();
                 sRelayExecutor.execute(() -> pumpToRelay(st, false));
             }
         } catch (Exception e) {
-            Log.w(TAG, "pipe_open failed: " + e.getMessage());
+            if (!RelayPolicy.standard()) hybridFailures.incrementAndGet();
+            Log.w(TAG, "pipe_open failed");
             sStreams.remove(streamId);
             try { clientSock.close(); } catch (Exception ignored) {}
         }

@@ -197,4 +197,49 @@ class VpnNetworkMonitorTest {
         assertTrue(resetCount >= 1)
         assertEquals(0, dnsChanged)
     }
+
+    @Test
+    fun exitRoutingMode_neverEmitsSystemIspDnsOnNetworkCallbacks() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        prefs.edit().putBoolean(Prefs.PREF_USE_SYSTEM_DNS, true).commit()
+        val settings = CaptureSettings(context, prefs)
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+
+        val physicalSim = configurePhysicalNetwork(cm, 606)
+        val lp = android.net.LinkProperties()
+        lp.setDnsServers(
+            listOf(
+                java.net.InetAddress.getByName("202.166.198.1"), // sample public ISP DNS
+                java.net.InetAddress.getByName("2400:1a00::1")
+            )
+        )
+        Shadows.shadowOf(cm).setLinkProperties(physicalSim, lp)
+
+        val dnsV4Updates = mutableListOf<String>()
+        val dnsV6Updates = mutableListOf<String?>()
+        var resetCount = 0
+
+        val monitor = VpnNetworkMonitor(
+            context,
+            prefs,
+            settings,
+            onUnderlyingNetworkChanged = { _ -> },
+            onDnsServerChanged = { dnsV4Updates.add(it) },
+            onPrivateDnsBlockStateChanged = { _ -> },
+            onNetworkRouteReset = { resetCount++ },
+            onDnsServerV6Changed = { dnsV6Updates.add(it) },
+            shouldUseSystemDns = { false }
+        )
+
+        monitor.register("1.1.1.1")
+        val cb = monitor.getNetworkCallbackForTest()!!
+        cb.onAvailable(physicalSim)
+        cb.onLinkPropertiesChanged(physicalSim, lp)
+        Shadows.shadowOf(cm).clearAllNetworks()
+        cb.onLost(physicalSim)
+
+        assertTrue("Exit routing must ignore system IPv4 ISP DNS", dnsV4Updates.isEmpty())
+        assertTrue("Exit routing must ignore system IPv6 ISP DNS", dnsV6Updates.isEmpty())
+        assertTrue("Exit routing must still monitor route resets", resetCount >= 1)
+    }
 }

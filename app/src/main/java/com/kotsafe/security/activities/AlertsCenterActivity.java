@@ -134,15 +134,46 @@ public class AlertsCenterActivity extends AppCompatActivity {
         }
     }
 
+    private final java.util.Map<AlertRecord,AlertRecord.Severity> priorities = new java.util.IdentityHashMap<>();
+    private int refreshToken;
+
+    private AlertRecord.Severity priority(AlertRecord record) {
+        AlertRecord.Severity current = priorities.get(record);
+        return current == null ? record.severity : current;
+    }
+
+    private int weight(AlertRecord record) {
+        return priority(record) == record.severity ? record.getPriorityWeight() : 30;
+    }
+
     private void refresh() {
         List<AlertRecord> all = mStore.getAll();
 
+        int generation = ++refreshToken;
+        renderAlerts(all);
+        // Resolve persisted assessments off the UI thread. Ignore stale filter results.
+        new Thread(() -> {
+            java.util.Map<AlertRecord,AlertRecord.Severity> current = new java.util.IdentityHashMap<>();
+            for (AlertRecord r : all) {
+                AlertRecord.Severity level = com.kotsafe.security.model.SocReview.currentSeverity(getApplicationContext(),r);
+                if (level != r.severity) current.put(r,level);
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || generation != refreshToken) return;
+                priorities.clear();
+                priorities.putAll(current);
+                renderAlerts(all);
+            });
+        },"KotSafe-alert-review").start();
+    }
+
+    private void renderAlerts(List<AlertRecord> all) {
         // Update stats
         int high = 0, medium = 0, low = 0;
         for (AlertRecord r : all) {
-            if (r.severity == AlertRecord.Severity.HIGH)   high++;
-            else if (r.severity == AlertRecord.Severity.MEDIUM) medium++;
-            else if (r.severity == AlertRecord.Severity.LOW)    low++;
+            if (priority(r) == AlertRecord.Severity.HIGH)   high++;
+            else if (priority(r) == AlertRecord.Severity.MEDIUM) medium++;
+            else if (priority(r) == AlertRecord.Severity.LOW)    low++;
         }
         mCountHigh.setText(String.valueOf(high));
         mCountMedium.setText(String.valueOf(medium));
@@ -153,14 +184,14 @@ public class AlertsCenterActivity extends AppCompatActivity {
         mFiltered.clear();
         for (AlertRecord r : all) {
             if (mResolvedFilter && !r.isResolved()) continue;
-            if (mSeverityFilter != null && r.severity != mSeverityFilter) continue;
+            if (mSeverityFilter != null && priority(r) != mSeverityFilter) continue;
             if (mCurrentType != null && r.type != mCurrentType) continue;
             mFiltered.add(r);
         }
 
         // Sort by risk priority first (Malware / High priority first), then by timestamp descending
         java.util.Collections.sort(mFiltered, (a, b) -> {
-            int w = Integer.compare(b.getPriorityWeight(), a.getPriorityWeight());
+            int w = Integer.compare(weight(b), weight(a));
             return w != 0 ? w : Long.compare(b.timestampMs, a.timestampMs);
         });
 
@@ -277,7 +308,9 @@ public class AlertsCenterActivity extends AppCompatActivity {
 
             void bind(AlertRecord r) {
                 title.setText(r.title);
-                if (r.aiAssessment != null && !r.aiAssessment.isEmpty()) {
+                if (priority(r) != r.severity) {
+                    message.setText("Reviewed · TLS drift only. Malware status unknown.\n" + r.message);
+                } else if (r.aiAssessment != null && !r.aiAssessment.isEmpty()) {
                     message.setText(r.message + "\n\n🤖 AI SOC Assessment: " + r.aiAssessment);
                 } else {
                     message.setText(r.message);
@@ -315,7 +348,9 @@ public class AlertsCenterActivity extends AppCompatActivity {
                     }
                 }
 
-                if (r.type == AlertRecord.AlertType.QUARANTINE) {
+                if (priority(r) != r.severity) {
+                    badge.setText("TLS ANOMALY");
+                } else if (r.type == AlertRecord.AlertType.QUARANTINE) {
                     badge.setText("QUARANTINE");
                 } else {
                     badge.setText(r.type.label.toUpperCase());
@@ -323,7 +358,7 @@ public class AlertsCenterActivity extends AppCompatActivity {
 
                 // Severity colour
                 int color;
-                switch (r.severity) {
+                switch (priority(r)) {
                     case HIGH:   color = ContextCompat.getColor(AlertsCenterActivity.this, R.color.danger); break;
                     case MEDIUM: color = ContextCompat.getColor(AlertsCenterActivity.this, R.color.warning); break;
                     case LOW:    color = ContextCompat.getColor(AlertsCenterActivity.this, R.color.ok); break;
@@ -370,15 +405,15 @@ public class AlertsCenterActivity extends AppCompatActivity {
     }
 
     private void showDetail(AlertRecord r) {
-        StringBuilder detail = new StringBuilder("Type: " + r.type.label
-                + "\nSeverity: " + r.severity.name()
+        StringBuilder detail = new StringBuilder("Type: " + (priority(r) == r.severity ? r.type.label : "TLS anomaly · malware status unknown")
+                + "\nSeverity: " + priority(r).name() + (priority(r) != r.severity ? " (original HIGH, drift only)" : "")
                 + "\nTime: " + r.getFormattedTime()
                 + (r.sourceApp.isEmpty() ? "" : "\nSource: " + r.sourceApp)
                 + (r.isReleased ? "\n\n✓ STATUS: RELEASED FROM QUARANTINE (USER ACCEPTED RISK)" : "")
                 + "\n\n" + r.message);
 
         com.kotsafe.security.ai.AiConfig aiConfig = new com.kotsafe.security.ai.AiConfig(this);
-        boolean canAiTriage = aiConfig.isAiEnabled() && aiConfig.canAccessFirewall();
+        boolean canAiTriage = priority(r) == r.severity && aiConfig.isAiEnabled() && aiConfig.canAccessFirewall();
 
         if (canAiTriage) {
             detail.append("\n\n🤖 [AI Threat Analysis: Computing malicious probability & false-positive triage...]");
@@ -403,7 +438,10 @@ public class AlertsCenterActivity extends AppCompatActivity {
             builder.setNeutralButton("🔍 Deep Investigate", (d, w) -> {
                 com.kotsafe.security.views.ThreatInvestigationDialog.show(getSupportFragmentManager(), r);
             });
-            builder.setNegativeButton("Close", null);
+            if (r.sourceApp != null && r.sourceApp.matches("[a-zA-Z][a-zA-Z0-9_]*(?:[.][a-zA-Z0-9_]+)+"))
+                builder.setNegativeButton("App profile",(d,w) ->
+                        com.kotsafe.security.views.AppPassport.show(this,r.sourceApp));
+            else builder.setNegativeButton("Close", null);
         }
 
         AlertDialog dialog = builder.show();
@@ -414,7 +452,7 @@ public class AlertsCenterActivity extends AppCompatActivity {
                 public void onResult(com.kotsafe.security.ai.AiClientEngine.AlertTriageResult result) {
                     if (isFinishing() || isDestroyed()) return;
                     String updated = "Type: " + r.type.label
-                            + "\nSeverity: " + r.severity.name()
+                            + "\nSeverity: " + priority(r).name() + (priority(r) != r.severity ? " (original HIGH, drift only)" : "")
                             + "\nTime: " + r.getFormattedTime()
                             + (r.sourceApp.isEmpty() ? "" : "\nSource: " + r.sourceApp)
                             + "\n\n" + r.message

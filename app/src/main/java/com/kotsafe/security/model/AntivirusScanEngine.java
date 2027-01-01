@@ -131,6 +131,25 @@ public class AntivirusScanEngine {
             "com.microsoft.emmx"
     ));
 
+    public static int[] outstanding(java.util.List<AntivirusEvidenceItem> items) {
+        Set<String> confirmed = new HashSet<>(), review = new HashSet<>();
+        if (items != null) for (AntivirusEvidenceItem item : items) {
+            if (item == null || item.isQuarantined) continue;
+            if (AntivirusEvidenceItem.SEVERITY_MALICIOUS.equals(item.severity)) confirmed.add(findingKey(item));
+            else if (AntivirusEvidenceItem.SEVERITY_SUSPICIOUS.equals(item.severity)) review.add(findingKey(item));
+        }
+        review.removeAll(confirmed);
+        return new int[]{confirmed.size(),review.size()};
+    }
+
+    static String findingKey(AntivirusEvidenceItem item) {
+        String indicator = item.sha256;
+        if (indicator == null || indicator.isEmpty()) indicator = item.iocValue;
+        if (indicator == null || indicator.isEmpty()) indicator = item.filePath;
+        if (indicator == null || indicator.isEmpty()) indicator = item.type + "|" + item.title;
+        return item.packageName + "|" + indicator;
+    }
+
     public static boolean isCuratedThirdPartyApp(String packageName) {
         if (packageName == null || packageName.isEmpty()) return false;
         String pkg = packageName.toLowerCase();
@@ -163,6 +182,9 @@ public class AntivirusScanEngine {
     }
 
     public static class ScanResult {
+        public final ScanCoverage coverage = new ScanCoverage();
+        public String cacheStatistics;
+        public String runId = java.util.UUID.randomUUID().toString();
         public int securityScore = 100;
         public int totalIpsScanned = 0;
         public int totalUrlsScanned = 0;
@@ -180,6 +202,8 @@ public class AntivirusScanEngine {
         public List<AntivirusEvidenceItem> evidenceList = new ArrayList<>();
 
         // Detailed Module Card & Distribution Metrics (Plan v2 §4.2)
+        public int visiblePackages = -1, unreadablePackages, cachedPackages, unreadableSplits;
+        final PackageSnapshot packageSnapshot = new PackageSnapshot();
         public int totalPackagesScanned = 0;
         public int userPackagesScanned = 0;
         public int systemPackagesScanned = 0;
@@ -218,24 +242,37 @@ public class AntivirusScanEngine {
                                       ScanProgressListener listener) {
         ScanResult result = new ScanResult();
         result.scanMode = mode;
+        ScanConfiguration scope = ScanExecution.configuration(context, mode);
+        ScanContentCache contentCache = new ScanContentCache(FileHashDbHelper.getInstance(context), ScanExecution.cachePolicy(),
+                CURRENT_SIGNATURE_DB_VERSION + ":" + CURRENT_MODEL_VERSION + ":" + DetectionRulesManager.getInstance(context).getRulesVersion(), scope.cacheMaxAgeMs);
+        java.util.List<FileHashEntry> currentAppHashes = new ArrayList<>();
+        java.util.List<FileHashEntry> inspectedStorage = new ArrayList<>();
+        java.util.Set<String> visitedStorage = new java.util.HashSet<>();
         List<AntivirusEvidenceItem> items = new ArrayList<>();
+        ScanExecution.attach(result, items);
         Set<String> seenIps = new HashSet<>();
         Set<String> seenUrls = new HashSet<>();
 
+        result.coverage.get("applications").requested=scope.applications;
+        result.coverage.get("base_apks").requested=scope.applications;
+        result.coverage.get("split_apks").requested=scope.splits;
+        result.coverage.get("storage_files").requested=scope.storage;
+        result.coverage.get("ip_indicators").requested=scope.network;
+        result.coverage.get("url_indicators").requested=scope.network;
         // Automatic background sync for dynamic detection rules if enabled
         if (Prefs.isDetectionRulesEnabled(context)) {
             DetectionRulesManager.getInstance(context).checkAndAutoSync();
         }
 
         // Endpoint & Device Security Baseline
-        try {
+        if (scope.posture) try {
             result.devicePosture = DeviceSecurityEngine.evaluate(context);
             result.correlatedIncidentsCount = CorrelationEngine.getInstance(context).getIncidentCount();
         } catch (Exception ignored) {}
 
         // Phase 1: Scan Network Traffic & Contacted IPs
         if (listener != null) listener.onPhaseChanged("Scanning Network Traffic & Contacted IPs...", 20);
-        try {
+        if (scope.network) try {
             FirewallLogDbHelper dbHelper = FirewallLogDbHelper.getInstance(context);
             SQLiteDatabase db = dbHelper.getReadableDatabase();
             String query = "SELECT DISTINCT " + FirewallLogDbHelper.COL_DST_IP + ", " +
@@ -268,7 +305,7 @@ public class AntivirusScanEngine {
                         ipItem.subtitle = appName + " (" + pkg + ")";
                         ipItem.packageName = pkg;
 
-                        boolean isSelfApp = (pkg != null && (pkg.equals(context.getPackageName()) || pkg.startsWith("com.kotsafe.security") || pkg.startsWith("com.kotsafe.security")));
+                        boolean isSelfApp = (pkg != null && (pkg.equals(context.getPackageName())));
                         boolean isSys = isSelfApp || Utils.isSystemApp(context, pkg)
                                 || SecurityBlocklistManager.getInstance(context).isSystemWhitelisted(dstIp);
                         ipItem.isSystemApp = isSys;
@@ -307,7 +344,7 @@ public class AntivirusScanEngine {
                         urlItem.subtitle = appName;
                         urlItem.packageName = pkg;
 
-                        boolean isSelfApp = (pkg != null && (pkg.equals(context.getPackageName()) || pkg.startsWith("com.kotsafe.security") || pkg.startsWith("com.kotsafe.security")));
+                        boolean isSelfApp = (pkg != null && (pkg.equals(context.getPackageName())));
                         boolean isTrustedAd = SecurityBlocklistManager.isTrustedAdOrAnalyticsDomain(urlOrDomain);
                         boolean isSys = isSelfApp || Utils.isSystemApp(context, pkg)
                                 || SecurityBlocklistManager.getInstance(context).isSystemWhitelisted(urlOrDomain);
@@ -389,7 +426,7 @@ public class AntivirusScanEngine {
 
         // Phase 2: Scan Active Live Connections
         if (listener != null) listener.onPhaseChanged("Inspecting Active Capture Sessions...", 45);
-        try {
+        if (scope.network) try {
             ConnectionsRegister register = CaptureService.getConnsRegister();
             if (register != null) {
                 int count = register.getConnCount();
@@ -421,6 +458,7 @@ public class AntivirusScanEngine {
                 }
             }
         } catch (Exception e) {
+            result.coverage.partial=true;
             Log.e(TAG, "Error inspecting live connections: " + e.getMessage());
         }
 
@@ -431,19 +469,32 @@ public class AntivirusScanEngine {
             YaraRuleEngine yaraEngine = YaraRuleEngine.getInstance(context);
             PackageManager pm = context.getPackageManager();
 
-            // In FULL / DEEP scan mode (or when DB is sparse), actively hash candidate APKs and run YARA rules
-            if (mode == ScanModeConfig.ScanMode.DEEP || mode == ScanModeConfig.ScanMode.FULL || hashDb.getCount() < 10) {
+            // Enumerate and scan installed packages across all scan modes (QUICK, FULL, DEEP, CUSTOM)
+            if (scope.applications) {
                 List<PackageInfo> installedPackages = pm.getInstalledPackages(PackageManager.GET_SERVICES);
                 int totalPkgs = installedPackages.size();
+                result.visiblePackages = totalPkgs;
+                result.coverage.get("applications").available=true;result.coverage.get("base_apks").available=true;result.coverage.get("split_apks").available=scope.splits;
+                long eligibleSplits = 0;
+                for(PackageInfo p : installedPackages) if(p.applicationInfo != null && p.applicationInfo.splitSourceDirs != null) eligibleSplits += p.applicationInfo.splitSourceDirs.length;
+                result.coverage.get("split_apks").eligible = scope.splits ? eligibleSplits : null;
+                result.coverage.get("applications").limitations.put("OS_VISIBLE_PACKAGES_ONLY");
+                result.coverage.get("base_apks").limitations.put("SYSTEM_AND_SELF_YARA_EXEMPTIONS");
                 int curPkg = 0;
 
                 List<FileHashEntry> pendingEntries = new ArrayList<>(BATCH_SIZE);
+                result.coverage.get("applications").eligible = (long) totalPkgs;
+                result.coverage.get("base_apks").eligible = (long) totalPkgs;
                 for (PackageInfo pkgInfo : installedPackages) {
+                        ScanExecution.boundary();
                         curPkg++;
+                        result.coverage.get("applications").enumerated++;
+                        result.coverage.get("base_apks").enumerated++;
+                        try {
                         ApplicationInfo ai = pkgInfo.applicationInfo;
-                        if (ai == null || ai.sourceDir == null) continue;
+                        if (ai == null || ai.sourceDir == null) { result.unreadablePackages++; result.coverage.get("base_apks").unreadable++; result.coverage.get("applications").unreadable++; result.coverage.partial=true; continue; }
                         File apkFile = new File(ai.sourceDir);
-                        if (!apkFile.exists() || !apkFile.canRead()) continue;
+                        if (!apkFile.exists() || !apkFile.canRead()) { result.unreadablePackages++; result.coverage.get("base_apks").unreadable++; result.coverage.get("applications").unreadable++; result.coverage.partial=true; continue; }
 
                         String appLabel = pm.getApplicationLabel(ai).toString();
                         if (listener != null) {
@@ -455,7 +506,8 @@ public class AntivirusScanEngine {
                         try {
                             fullPkgInfo = pm.getPackageInfo(pkgInfo.packageName,
                                     PackageManager.GET_SERVICES | PackageManager.GET_ACTIVITIES |
-                                    PackageManager.GET_RECEIVERS | PackageManager.GET_PERMISSIONS);
+                                    PackageManager.GET_RECEIVERS | PackageManager.GET_PERMISSIONS |
+                                    (android.os.Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES));
                         } catch (Exception ignored) {
                             fullPkgInfo = pkgInfo;
                         }
@@ -465,44 +517,19 @@ public class AntivirusScanEngine {
                         boolean isSys = trustProfile.isSystemApp || trustProfile.isPlatformSigned
                             || Utils.isSystemApp(context, fullPkgInfo.packageName)
                             || Utils.isVerifiedGoogleTrustedService(context, fullPkgInfo.packageName);
-                        boolean isSelf = context.getPackageName().equals(fullPkgInfo.packageName)
-                                || (fullPkgInfo.packageName != null && (fullPkgInfo.packageName.startsWith("com.kotsafe.security") || fullPkgInfo.packageName.startsWith("com.kotsafe.security")));
+                        boolean isSelf = context.getPackageName().equals(fullPkgInfo.packageName);
                         boolean isCuratedName = isCuratedThirdPartyApp(fullPkgInfo.packageName);
-                        boolean isAllowlisted = isCuratedName && trustProfile.isVettedInstall
-                            && !trustProfile.isSideloaded;
-
-                        result.totalPackagesScanned++;
-                        if (isSys) {
-                            result.systemPackagesScanned++;
-                        } else {
-                            result.userPackagesScanned++;
-                            if (isAllowlisted) {
-                                result.thirdPartyAllowlistedCount++;
-                            }
-                        }
-
+                        result.coverage.get("applications").attempted++;
+                        result.coverage.get("base_apks").attempted++;
                         long ctime = FileHashDbHelper.getFileCtime(apkFile.getAbsolutePath());
-                        boolean isTrustCached = hashDb.isUnchangedTrustCache(
-                                apkFile.getAbsolutePath(), apkFile.length(), apkFile.lastModified(), ctime,
-                                CURRENT_SIGNATURE_DB_VERSION, CURRENT_MODEL_VERSION);
-
-                        // Quick tier optimization: skip unchanged packages completely
-                        if (mode == ScanModeConfig.ScanMode.QUICK && isTrustCached) {
-                            continue;
-                        }
-
-                        // Compute or fetch cached hash
-                        String sha256 = null;
-                        if (isTrustCached) {
-                            sha256 = hashDb.getSha256ForPath(apkFile.getAbsolutePath());
-                        }
-                        if (sha256 == null || sha256.isEmpty()) {
-                            if (!hashDb.isChangedSinceLastScan(apkFile.getAbsolutePath(), apkFile.lastModified())) {
-                                sha256 = hashDb.getSha256ForPath(apkFile.getAbsolutePath());
-                            }
-                        }
-                        if (sha256 == null || sha256.isEmpty()) {
-                            sha256 = FileHashScanner.computeHash(apkFile, "SHA-256");
+                        String identity = ScanContentCache.packageIdentity(fullPkgInfo);
+                        ScanContentCache.Content baseContent = contentCache.inspect(apkFile, identity, System.currentTimeMillis());
+                        boolean isTrustCached = false; // Never reuse cached verdicts or suppress current inspection.
+                        String sha256 = baseContent.hash;
+                        if (fullPkgInfo != pkgInfo && fullPkgInfo.lastUpdateTime == pkgInfo.lastUpdateTime
+                                && fullPkgInfo.applicationInfo != null && ai.sourceDir.equals(fullPkgInfo.applicationInfo.sourceDir)) {
+                            try { result.packageSnapshot.record(fullPkgInfo,sha256); }
+                            catch (RuntimeException incomplete) { /* Retain scan coverage even when identity is unavailable. */ }
                         }
 
                         SecurityBlocklistManager secMgr = SecurityBlocklistManager.getInstance(context);
@@ -683,7 +710,7 @@ public class AntivirusScanEngine {
                                 } catch (Exception ignored) {}
                             }
 
-                            pendingEntries.add(entry);
+                            pendingEntries.add(entry);currentAppHashes.add(entry);
                             if (pendingEntries.size() >= BATCH_SIZE) {
                                 hashDb.upsertBatch(pendingEntries);
                                 pendingEntries.clear();
@@ -862,18 +889,6 @@ public class AntivirusScanEngine {
                                     result.systemAppsProtected++;
                                     result.systemAppsLowRiskCount++;
                                     result.lowRiskCount++;
-                                } else if (isAllowlisted) {
-                                    // Confirmed False Positive on allowlisted/vetted app
-                                    result.thirdPartyFalsePositivesPrevented++;
-                                    yaraItem.severity = AntivirusEvidenceItem.SEVERITY_LOW;
-                                    yaraItem.details = "[Confirmed False Positive Suppressed] " + match.description
-                                            + " on vetted store application (" + pkgInfo.packageName
-                                            + "). Subtracted from confirmed threats.";
-                                    yaraItem.canBlockInFirewall = false;
-                                    yaraItem.isWhitelisted = true;
-                                    yaraItem.systemReason = "Vetted store / cryptographic anchor protection (anti-false-positive safeguard).";
-                                    result.lowRiskCount++;
-                                    Log.w(TAG, "Suppressed YARA false positive [" + match.ruleName + "] on vetted app: " + pkgInfo.packageName);
                                 } else {
                                     yaraItem.severity = match.severity;
                                     yaraItem.details = "Path: " + apkFile.getAbsolutePath() + "\nSHA-256: " + (sha256 != null ? sha256 : "N/A") + "\nRule: " + match.ruleName + " — " + match.description + "\nMatched: " + String.join(", ", match.matchedStrings);
@@ -888,7 +903,7 @@ public class AntivirusScanEngine {
                         }
 
                         // ── Cloud / Dynamic Detection Rules (SIEM / Microsoft Sentinel) ──
-                        if (Prefs.isDetectionRulesEnabled(context) && !isSys && !isSelf && !isAllowlisted) {
+                        if (Prefs.isDetectionRulesEnabled(context) && !isSys && !isSelf) {
                             List<String> perms = (pkgInfo.requestedPermissions != null)
                                     ? Arrays.asList(pkgInfo.requestedPermissions) : Collections.emptyList();
                             boolean isSideloaded = (trustProfile != null && trustProfile.isSideloaded);
@@ -930,39 +945,25 @@ public class AntivirusScanEngine {
                         }
 
                         // ── Multi-Split APK & Dynamic Feature Module Analysis ──
-                        if (ai.splitSourceDirs != null && ai.splitSourceDirs.length > 0) {
+                        contentCache.inspected(apkFile, baseContent, System.currentTimeMillis());
+                        result.totalPackagesScanned++;
+                        if(isSys)result.systemPackagesScanned++;else result.userPackagesScanned++;
+                        result.coverage.get("applications").checked++;result.coverage.get("applications").fresh++;
+                        result.coverage.get("base_apks").checked++;result.coverage.get("base_apks").fresh++;
+                        if(baseContent.reused)result.coverage.get("base_apks").validatedCached++;
+                        if (scope.splits && ai.splitSourceDirs != null && ai.splitSourceDirs.length > 0) {
                             for (String splitPath : ai.splitSourceDirs) {
+                                ScanExecution.boundary();
                                 if (splitPath == null) continue;
+                                result.coverage.get("split_apks").enumerated++;
                                 File splitFile = new File(splitPath);
-                                if (!splitFile.exists() || !splitFile.canRead()) continue;
-                                result.totalSplitsScanned++;
-
-                                if (listener != null) {
-                                    listener.onFileProgress(appLabel + " [" + splitFile.getName() + "]", curPkg, totalPkgs);
-                                }
-
-                                long splitCtime = FileHashDbHelper.getFileCtime(splitFile.getAbsolutePath());
-                                boolean isSplitTrustCached = hashDb.isUnchangedTrustCache(
-                                        splitFile.getAbsolutePath(), splitFile.length(), splitFile.lastModified(), splitCtime,
-                                        CURRENT_SIGNATURE_DB_VERSION, CURRENT_MODEL_VERSION);
-
-                                if (mode == ScanModeConfig.ScanMode.QUICK && isSplitTrustCached) {
-                                    continue;
-                                }
-
-                                String splitSha256 = null;
-                                if (isSplitTrustCached) {
-                                    splitSha256 = hashDb.getSha256ForPath(splitFile.getAbsolutePath());
-                                }
-                                if (splitSha256 == null || splitSha256.isEmpty()) {
-                                    if (!hashDb.isChangedSinceLastScan(splitFile.getAbsolutePath(), splitFile.lastModified())) {
-                                        splitSha256 = hashDb.getSha256ForPath(splitFile.getAbsolutePath());
-                                    }
-                                }
-                                if (splitSha256 == null || splitSha256.isEmpty()) {
-                                    splitSha256 = FileHashScanner.computeHash(splitFile, "SHA-256");
-                                }
-
+                                if (!splitFile.exists() || !splitFile.canRead()) { result.unreadableSplits++;result.coverage.get("split_apks").unreadable++;result.coverage.partial=true; continue; }
+                                result.coverage.get("split_apks").attempted++;
+                                if (listener != null) listener.onFileProgress(appLabel + " [split]", curPkg, totalPkgs);
+                                long splitCtime = FileHashDbHelper.getFileCtime(splitPath);
+                                ScanContentCache.Content splitContent = contentCache.inspect(splitFile, identity, System.currentTimeMillis());
+                                boolean isSplitTrustCached = false;
+                                String splitSha256 = splitContent.hash;
                                 if (splitSha256 != null && !splitSha256.isEmpty()) {
                                     FileHashEntry splitEntry = new FileHashEntry();
                                     splitEntry.fileName = splitFile.getName();
@@ -1010,7 +1011,7 @@ public class AntivirusScanEngine {
                                         }
                                     }
 
-                                    pendingEntries.add(splitEntry);
+                                    pendingEntries.add(splitEntry);currentAppHashes.add(splitEntry);
                                     if (pendingEntries.size() >= BATCH_SIZE) {
                                         hashDb.upsertBatch(pendingEntries);
                                         pendingEntries.clear();
@@ -1043,17 +1044,6 @@ public class AntivirusScanEngine {
                                             yaraItem.systemReason = "Android OS System Service — Monitored baseline.";
                                             result.systemAppsProtected++;
                                             result.lowRiskCount++;
-                                        } else if (isAllowlisted) {
-                                            // Q8: Suppress and deduct split YARA false positive on allowlisted app
-                                            result.thirdPartyFalsePositivesPrevented++;
-                                            yaraItem.severity = AntivirusEvidenceItem.SEVERITY_LOW;
-                                            yaraItem.details = "[Confirmed False Positive Suppressed] " + match.description
-                                                    + " in split APK (" + splitFile.getName() + "). Subtracted from confirmed threats.";
-                                            yaraItem.canBlockInFirewall = false;
-                                            yaraItem.isWhitelisted = true;
-                                            yaraItem.systemReason = "Curated consumer allowlist protection (anti-false-positive safeguard).";
-                                            result.lowRiskCount++;
-                                            Log.w(TAG, "Suppressed split YARA false positive [" + match.ruleName + "] on allowlisted app: " + pkgInfo.packageName);
                                         } else {
                                             yaraItem.severity = match.severity;
                                             yaraItem.details = "Path: " + splitFile.getAbsolutePath() + "\nSHA-256: " + (splitSha256 != null ? splitSha256 : "N/A") + "\nRule: " + match.ruleName + " — " + match.description + " in split (" + splitFile.getName() + ")";
@@ -1066,9 +1056,14 @@ public class AntivirusScanEngine {
                                         items.add(yaraItem);
                                     }
                                 }
+                                contentCache.inspected(splitFile, splitContent, System.currentTimeMillis());
+                                result.totalSplitsScanned++;result.coverage.get("split_apks").checked++;result.coverage.get("split_apks").fresh++;
+                                if(splitContent.reused)result.coverage.get("split_apks").validatedCached++;
                             }
                         }
-
+                        } catch (Exception inspectionFailure) {
+                            result.coverage.get("applications").failed++;result.coverage.partial=true;
+                        }
                     }
                     if (!pendingEntries.isEmpty()) {
                         hashDb.upsertBatch(pendingEntries);
@@ -1077,7 +1072,7 @@ public class AntivirusScanEngine {
             }
 
             // Populate all app & service hashes from database
-            List<FileHashEntry> hashes = hashDb.queryHashes(null, "ALL", 500, 0);
+            List<FileHashEntry> hashes = currentAppHashes;
             for (FileHashEntry h : hashes) {
                 AntivirusEvidenceItem hashItem = new AntivirusEvidenceItem();
                 hashItem.type = h.isServiceApp ? AntivirusEvidenceItem.TYPE_SERVICE_HASH : AntivirusEvidenceItem.TYPE_APP_HASH;
@@ -1093,31 +1088,8 @@ public class AntivirusScanEngine {
                 boolean isSys = h.isSystemApp || Utils.isSystemApp(context, h.packageName)
                         || FileHashDbHelper.getInstance(context).isSystemAppHash(h.sha256);
                 hashItem.isSystemApp = isSys;
-                if (isSelf) {
-                    hashItem.isWhitelisted = true;
-                    hashItem.systemReason = "KotSafe Antivirus Engine (Self Host Application)";
-                    hashItem.severity = AntivirusEvidenceItem.SEVERITY_CLEAN;
-                    hashItem.details = "KotSafe Security Sentinel — Core Protection Engine";
-                    hashItem.canBlockInFirewall = false;
-                    if (!FileHashEntry.THREAT_CLEAN.equals(h.threatStatus)) {
-                        h.threatStatus = FileHashEntry.THREAT_CLEAN;
-                        h.threatDetails = "KotSafe Security Sentinel";
-                        hashDb.upsertFileHash(h);
-                    }
-                } else if (isSys) {
-                    hashItem.isWhitelisted = true;
-                    hashItem.systemReason = "Official System / Government Component (Whitelisted)";
-                    hashItem.severity = AntivirusEvidenceItem.SEVERITY_CLEAN;
-                    hashItem.details = "Verified Official Application / Government Service (Whitelisted)";
-                    hashItem.canBlockInFirewall = false;
-                    result.systemAppsProtected++;
-                    if (!FileHashEntry.THREAT_CLEAN.equals(h.threatStatus)) {
-                        h.threatStatus = FileHashEntry.THREAT_CLEAN;
-                        h.isSystemApp = true;
-                        h.threatDetails = "Official System / Government Component";
-                        hashDb.upsertFileHash(h);
-                    }
-                } else if (FileHashEntry.THREAT_MALICIOUS.equals(h.threatStatus)) {
+                if (isSelf || isSys) hashItem.canBlockInFirewall = false;
+                if (FileHashEntry.THREAT_MALICIOUS.equals(h.threatStatus)) {
                     hashItem.severity = AntivirusEvidenceItem.SEVERITY_MALICIOUS;
                     hashItem.details = "Path: " + (h.filePath != null ? h.filePath : "N/A") + "\nSHA-256: " + h.sha256 + "\nSize: " + Utils.formatBytes(h.fileSize) + "\nThreat signature: " + h.threatDetails;
                     result.threatsDetected++;
@@ -1127,12 +1099,16 @@ public class AntivirusScanEngine {
                     result.suspiciousDetected++;
                 } else {
                     hashItem.severity = AntivirusEvidenceItem.SEVERITY_CLEAN;
-                    hashItem.details = "Verified Application Binary";
+                    if (!FileHashEntry.THREAT_CLEAN.equals(h.threatStatus)) {
+                        hashItem.severity = AntivirusEvidenceItem.SEVERITY_LOW;
+                        hashItem.details = "No verified file verdict";
+                    } else hashItem.details = "No file detection recorded";
                 }
                 items.add(hashItem);
             }
             result.totalHashesScanned = hashes.size();
         } catch (Exception e) {
+            result.coverage.partial=true;
             Log.e(TAG, "Error scanning file hashes / YARA: " + e.getMessage());
         }
 
@@ -1164,148 +1140,44 @@ public class AntivirusScanEngine {
                         item.details = (item.details == null || item.details.isEmpty() ? "" : item.details + "\n") + "No cloud verdict";
                         continue;
                     }
-                    boolean isSys = item.isSystemApp || Utils.isSystemApp(context, item.packageName)
-                            || SecurityBlocklistManager.getInstance(context).isSystemWhitelisted(item.iocValue);
-                    boolean isAllowlisted = isVerifiedCuratedThirdPartyApp(context, item.packageName);
-                    if (isSys) {
-                        item.isSystemApp = true;
-                        item.isWhitelisted = true;
-                        item.systemReason = "This app is important to run Android OS services.";
-                        item.severity = AntivirusEvidenceItem.SEVERITY_LOW;
-                        item.details = "Official Service (Whitelisted) — Reason: This app is important to run Android OS services.";
-                        item.canBlockInFirewall = false;
-                        result.systemAppsProtected++;
-                        result.systemAppsLowRiskCount++;
-                        result.lowRiskCount++;
-                    } else if (isAllowlisted && (report.isMalicious || report.isSuspicious)) {
-                        result.thirdPartyFalsePositivesPrevented++;
-                        item.severity = AntivirusEvidenceItem.SEVERITY_LOW;
-                        item.details = "[Allowlisted Cloud Signal] " + report.provider + " anomaly suppressed for verified consumer app.";
-                        item.canBlockInFirewall = false;
-                        item.isWhitelisted = true;
-                        result.lowRiskCount++;
-                    } else if (report.isMalicious) {
-                        item.severity = AntivirusEvidenceItem.SEVERITY_MALICIOUS;
-                        item.details = "[" + report.provider + "] " + report.details
-                                + (report.malwareFamily != null && !report.malwareFamily.isEmpty()
-                                   ? " | Family: " + report.malwareFamily : "");
-                        result.threatsDetected++;
-                    } else if (report.isSuspicious) {
-                        item.severity = AntivirusEvidenceItem.SEVERITY_SUSPICIOUS;
-                        item.details = "[" + report.provider + "] Suspicious score: " + report.riskScore;
-                        result.suspiciousDetected++;
-                    } else if (report.isVerifiedClean()) {
-                        // Threat Intelligence verified clean (0 OTX pulses / clean community intelligence)
-                        boolean wasThreat = AntivirusEvidenceItem.SEVERITY_MALICIOUS.equals(item.severity);
-                        boolean wasSuspicious = AntivirusEvidenceItem.SEVERITY_SUSPICIOUS.equals(item.severity);
-
-                        SecurityBlocklistManager secMgr = SecurityBlocklistManager.getInstance(context);
-                        boolean isExplicitBlocked = (item.sha256 != null && !item.sha256.isEmpty() && secMgr.isHashBlocked(item.sha256))
-                                || (item.packageName != null && secMgr.isBlocked(item.packageName))
-                                || (item.iocValue != null && secMgr.isBlocked(item.iocValue));
-
-                        // If not blocked by an explicit user rule, reconcile and downgrade local false positives
-                        if (!isExplicitBlocked && (wasThreat || wasSuspicious)) {
-                            item.severity = AntivirusEvidenceItem.SEVERITY_LOW;
-                            item.details = "[" + report.provider + " Verified Clean (0 Pulses)] Local heuristics reconciled: " + item.details;
-                            if (wasThreat) {
-                                if (result.threatsDetected > 0) result.threatsDetected--;
-                                result.thirdPartyFalsePositivesPrevented++;
-                            } else if (wasSuspicious) {
-                                if (result.suspiciousDetected > 0) result.suspiciousDetected--;
-                            }
-                            result.lowRiskCount++;
-
-                            // Clear any false positive MALICIOUS status in FileHashDbHelper
-                            if (item.sha256 != null && !item.sha256.isEmpty()) {
-                                try {
-                                    FileHashDbHelper hashDb = FileHashDbHelper.getInstance(context);
-                                    FileHashEntry hEntry = hashDb.getEntryByHash(item.sha256);
-                                    if (hEntry != null && !FileHashEntry.THREAT_CLEAN.equals(hEntry.threatStatus)) {
-                                        hEntry.threatStatus = FileHashEntry.THREAT_CLEAN;
-                                        hEntry.threatDetails = report.provider + " verified clean (0 pulses)";
-                                        hashDb.upsertFileHash(hEntry);
-                                    }
-                                } catch (Exception ignored) {}
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            // Local Heuristics & Keyless MalwareBazaar Analysis Fallback
-            RiskCorrelationEngine correlationEngine = new RiskCorrelationEngine(context);
-            Set<String> evaluatedPkgs = new HashSet<>();
-            int mbQueries = 0;
-
-            for (AntivirusEvidenceItem item : items) {
-                boolean isSelf = item.packageName != null && (item.packageName.equals(context.getPackageName()) || item.packageName.startsWith("com.kotsafe.security") || item.packageName.startsWith("com.kotsafe.security"));
-                boolean isSys = Utils.isSystemApp(context, item.packageName)
-                    || Utils.isVerifiedGoogleTrustedService(context, item.packageName);
-                PackageInfo itemPkgInfo = null;
-                try {
-                    itemPkgInfo = context.getPackageManager().getPackageInfo(item.packageName, 0);
-                } catch (Exception ignored) {}
-                AppTrustEvaluator.TrustProfile itemTrustProf = (itemPkgInfo != null) ? AppTrustEvaluator.profile(context, itemPkgInfo) : null;
-                boolean isAllowlisted = isCuratedThirdPartyApp(item.packageName)
-                    && itemTrustProf != null && itemTrustProf.isVettedInstall
-                    && !itemTrustProf.isSideloaded;
-
-                // Run correlation per unique package
-                if (item.packageName != null && !item.packageName.isEmpty() && !evaluatedPkgs.contains(item.packageName)) {
-                    evaluatedPkgs.add(item.packageName);
-                    result.behavioralChecksCount++;
-                    RiskCorrelationEngine.CorrelationResult corr = correlationEngine.correlateApp(item.packageName);
-                    if (isSelf) {
-                        item.severity = AntivirusEvidenceItem.SEVERITY_CLEAN;
-                        item.details = "KotSafe Core Protection Engine & Defense Services (Self Host Application)";
-                        item.canBlockInFirewall = false;
-                        item.isWhitelisted = true;
-                        result.lowRiskCount++;
-                    } else if (isSys) {
-                        item.severity = AntivirusEvidenceItem.SEVERITY_LOW;
-                        item.details = "System OS Service - Low Risk / Monitored [AI Baseline Inspection]";
-                        item.canBlockInFirewall = false;
-                        item.isWhitelisted = true;
-                        result.systemAppsProtected++;
-                        result.systemAppsLowRiskCount++;
-                        result.lowRiskCount++;
-                    } else if (isAllowlisted) {
-                        item.severity = AntivirusEvidenceItem.SEVERITY_LOW;
-                        item.details = "[Curated Consumer Allowlist] Monitored Baseline — Anti-FP Protected (" + item.packageName + ")";
-                        item.canBlockInFirewall = false;
-                        item.isWhitelisted = true;
-                        result.lowRiskCount++;
-                    } else if ("MALICIOUS".equals(corr.verdict)) {
-                        result.behavioralAnomaliesCount++;
-                        item.severity = AntivirusEvidenceItem.SEVERITY_MALICIOUS;
-                        item.details = "[Local True-Positive Correlation] " + String.join(" | ", corr.signals);
-                        result.threatsDetected++;
-                    } else if ("SUSPICIOUS".equals(corr.verdict)) {
-                        result.behavioralAnomaliesCount++;
-                        item.severity = AntivirusEvidenceItem.SEVERITY_SUSPICIOUS;
-                        item.details = "[Local Heuristic Analysis] " + String.join(" | ", corr.signals);
-                        result.suspiciousDetected++;
-                    }
-                }
-
-                // Query keyless MalwareBazaar for candidate hashes (bounded to max 5)
-                if (mbQueries < 5 && !isSys && (AntivirusEvidenceItem.TYPE_APP_HASH.equals(item.type) || AntivirusEvidenceItem.TYPE_SERVICE_HASH.equals(item.type))) {
-                    mbQueries++;
-                    try {
-                        ThreatIntelProvider.ThreatReport mbReport = router.queryHash(item.iocValue);
-                        if (mbReport != null && mbReport.isMalicious) {
+                    if (report.isMalicious || report.isSuspicious) {
+                        String note = "[" + report.provider + "] " + (report.exactSampleMatch
+                                ? "Exact malware SHA-256 match" : "Indicator requires review");
+                        item.details = (item.details == null ? "" : item.details + "\n") + note;
+                        if (report.exactSampleMatch && report.isMalicious)
                             item.severity = AntivirusEvidenceItem.SEVERITY_MALICIOUS;
-                            item.details = "[MalwareBazaar] Confirmed Malware Family: " + mbReport.malwareFamily;
-                            result.threatsDetected++;
-                        }
-                    } catch (Exception ignored) {}
+                        else if (!AntivirusEvidenceItem.SEVERITY_MALICIOUS.equals(item.severity))
+                            item.severity = AntivirusEvidenceItem.SEVERITY_SUSPICIOUS;
+                    }
+                    // A negative lookup never erases independent local evidence.
                 }
             }
         }
 
+        // Only correlate package history locally. Disabled cloud lookups stay disabled.
+        RiskCorrelationEngine correlationEngine = new RiskCorrelationEngine(context);
+        Set<String> evaluatedPkgs = new HashSet<>();
+        for (AntivirusEvidenceItem item : items) {
+            String pkg = item.packageName;
+            if (pkg == null || pkg.isEmpty() || !evaluatedPkgs.add(pkg) ||
+                    !pkg.matches("[a-zA-Z0-9_]+(?:[.][a-zA-Z0-9_]+)+")) continue;
+            result.behavioralChecksCount++;
+            try {
+                RiskCorrelationEngine.CorrelationResult corr = correlationEngine.correlateApp(pkg);
+                if ("SUSPICIOUS".equals(corr.verdict) || "MALICIOUS".equals(corr.verdict)) {
+                    result.behavioralAnomaliesCount++;
+                    if (!AntivirusEvidenceItem.SEVERITY_MALICIOUS.equals(item.severity))
+                        item.severity = AntivirusEvidenceItem.SEVERITY_SUSPICIOUS;
+                    item.details = (item.details == null ? "" : item.details) + "\nApp review · " +
+                            String.join(" | ", corr.signals);
+                }
+            } catch (RuntimeException unavailable) {
+                item.details = (item.details == null ? "" : item.details) + "\nPackage correlation unavailable";
+            }
+        }
+
         // Phase 5: Storage File Scan results (from active traversal and FileHashDbHelper STORAGE entries)
-        if (mode == ScanModeConfig.ScanMode.DEEP || mode == ScanModeConfig.ScanMode.FULL) {
+        if (scope.storage) {
             if (listener != null) listener.onPhaseChanged("Analyzing Storage Files & Download Directory...", 85);
             try {
                 FileHashDbHelper hashDb = FileHashDbHelper.getInstance(context);
@@ -1321,6 +1193,7 @@ public class AntivirusScanEngine {
 
                 Log.i(TAG, "Phase 5 canReadStorage=" + canReadStorage + " (SDK=" + Build.VERSION.SDK_INT + ")");
                 if (canReadStorage) {
+                    result.coverage.get("storage_files").available=true;
                     List<File> targetDirs = new ArrayList<>();
                     File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
                     if (downloads != null && downloads.exists() && downloads.canRead()) targetDirs.add(downloads);
@@ -1362,15 +1235,17 @@ public class AntivirusScanEngine {
                         }
                     } catch (Exception ignored) {}
 
+                    if (!scope.paths.isEmpty()) {targetDirs.clear();targetDirs.addAll(scope.paths);}
                     int scannedCount = 0;
-                    int maxFiles = 600;
+                    int maxFiles = scope.storageLimit;
                     for (File dir : targetDirs) {
                         if (scannedCount >= maxFiles) break;
-                        scannedCount = scanStorageDirectory(context, dir, hashDb, yaraEngine, listener, scannedCount, maxFiles, 0);
+                        scannedCount = scanStorageDirectory(context, dir, hashDb, yaraEngine, listener, scannedCount, maxFiles, 0, result, contentCache, inspectedStorage, visitedStorage);
                     }
-                }
+                    if (scannedCount >= maxFiles) {result.coverage.partial=true;result.coverage.get("storage_files").limitations.put("TRAVERSAL_LIMIT_REACHED");}
+                } else { result.coverage.partial=true;result.coverage.get("storage_files").limitations.put("STORAGE_PERMISSION_UNAVAILABLE"); }
 
-                List<FileHashEntry> storageHashes = hashDb.queryHashes(null, "ALL", 600, 0);
+                List<FileHashEntry> storageHashes = inspectedStorage;
                 for (FileHashEntry h : storageHashes) {
                     if (!FileHashEntry.SCAN_TYPE_STORAGE.equals(h.scanType) && !FileHashEntry.SCAN_TYPE_DOWNLOAD.equals(h.scanType)) {
                         continue;
@@ -1411,14 +1286,15 @@ public class AntivirusScanEngine {
                     }
                     items.add(sItem);
                 }
-                result.totalStorageScanned = storageHashes.size();
+                result.totalStorageScanned = (int)result.coverage.get("storage_files").checked;
             } catch (Exception e) {
+                result.coverage.partial=true;
                 Log.e(TAG, "Error in storage file scan: " + e.getMessage());
             }
         }
 
         // Phase 5b: System Security Posture & Accessibility Stalkerware Audit
-        if (mode == ScanModeConfig.ScanMode.FULL || mode == ScanModeConfig.ScanMode.DEEP) {
+        if (scope.posture) {
             if (listener != null) listener.onPhaseChanged("Auditing System Accessibility & Stalkerware Posture...", 92);
             try {
                 List<AccessibilityStalkerwareDetector.StalkerwareThreat> stalkerwareThreats =
@@ -1484,48 +1360,21 @@ public class AntivirusScanEngine {
             }
         }
 
-        // Phase 6: Global System App & Service Low-Risk Safeguards
-        // Guarantee: NO system app or service is ever treated as malware
-        // Final sanity sweep: safeguard System OS and Curated Allowlisted consumer apps
+        // Action restrictions are independent of evidence.
         for (AntivirusEvidenceItem item : items) {
-                boolean isSys = Utils.isSystemApp(context, item.packageName)
-                    || Utils.isVerifiedGoogleTrustedService(context, item.packageName);
-                boolean isAllowlisted = isVerifiedCuratedThirdPartyApp(context, item.packageName);
-            if (isSys) {
-                item.isSystemApp = true;
+            if (item.isSystemApp || context.getPackageName().equals(item.packageName))
                 item.canBlockInFirewall = false;
-                item.isWhitelisted = true;
-                if (AntivirusEvidenceItem.SEVERITY_MALICIOUS.equals(item.severity)
-                        || AntivirusEvidenceItem.SEVERITY_SUSPICIOUS.equals(item.severity)) {
-                    item.severity = AntivirusEvidenceItem.SEVERITY_LOW;
-                    item.details = "System OS Service - Low Risk / Monitored [AI Baseline Inspection]";
-                    item.systemReason = "Android OS System Service — Monitored for future AI log/activity baseline analysis.";
-                }
-            } else if (isAllowlisted) {
-                item.canBlockInFirewall = false;
-                item.isWhitelisted = true;
-                if (AntivirusEvidenceItem.SEVERITY_MALICIOUS.equals(item.severity)) {
-                    result.threatsDetected = Math.max(0, result.threatsDetected - 1);
-                    result.thirdPartyFalsePositivesPrevented++;
-                    item.severity = AntivirusEvidenceItem.SEVERITY_LOW;
-                    item.details = "[Confirmed False Positive Suppressed] Curated allowlisted app (" + item.packageName + "). Subtracted from confirmed threats.";
-                    item.systemReason = "Curated consumer allowlist protection (anti-false-positive safeguard).";
-                } else if (AntivirusEvidenceItem.SEVERITY_SUSPICIOUS.equals(item.severity)) {
-                    result.suspiciousDetected = Math.max(0, result.suspiciousDetected - 1);
-                    result.thirdPartyFalsePositivesPrevented++;
-                    item.severity = AntivirusEvidenceItem.SEVERITY_LOW;
-                    item.details = "[Curated Consumer Allowlist] Heuristic anomaly suppressed on verified mainstream application (" + item.packageName + ").";
-                    item.systemReason = "Curated consumer allowlist protection (anti-false-positive safeguard).";
-                }
-            }
         }
+        int[] counts = outstanding(items);
+        result.threatsDetected = counts[0];
+        result.suspiciousDetected = counts[1];
 
         // Suppression counts do not measure accuracy without independently labeled samples.
         result.thirdPartyFalsePositiveRate = Double.NaN;
 
         // Calculate distribution counts for horizontal segmented distribution bar
         for (AntivirusEvidenceItem item : items) {
-            if (item.isWhitelisted || item.isSystemApp || AntivirusEvidenceItem.SEVERITY_LOW.equals(item.severity)) {
+            if (AntivirusEvidenceItem.SEVERITY_LOW.equals(item.severity)) {
                 result.monitoredItemsCount++;
             } else if (AntivirusEvidenceItem.SEVERITY_MALICIOUS.equals(item.severity)
                     || AntivirusEvidenceItem.SEVERITY_SUSPICIOUS.equals(item.severity)) {
@@ -1537,11 +1386,11 @@ public class AntivirusScanEngine {
 
         if (listener != null) listener.onPhaseChanged("Finalizing Antivirus Security Report...", 100);
 
-        // Calculate Overall Score (Official & system apps do not drop security score)
+        // Scan score counts each finding key once.
         int score = 100;
         score -= (result.threatsDetected * 30);
         score -= (result.suspiciousDetected * 8);
-        if (score < 10 && (result.threatsDetected > 0 || result.suspiciousDetected > 0)) score = 15;
+        if (score < 10) score = 10;
         if (score < 0) score = 0;
         // Sort evidence items: MALICIOUS -> SUSPICIOUS -> LOW -> CLEAN
         items.sort((a, b) -> {
@@ -1550,6 +1399,15 @@ public class AntivirusScanEngine {
             return Integer.compare(pA, pB);
         });
 
+        result.coverage.get("ip_indicators").enumerated = result.totalIpsScanned;
+        result.coverage.get("ip_indicators").attempted = result.totalIpsScanned;
+        result.coverage.get("ip_indicators").checked = result.totalIpsScanned;
+        result.coverage.get("ip_indicators").fresh = result.totalIpsScanned;
+        result.coverage.get("url_indicators").enumerated = result.totalUrlsScanned;
+        result.coverage.get("url_indicators").attempted = result.totalUrlsScanned;
+        result.coverage.get("url_indicators").checked = result.totalUrlsScanned;
+        result.coverage.get("url_indicators").fresh = result.totalUrlsScanned;
+        result.cacheStatistics = contentCache.json().toString();
         result.securityScore = score;
         result.evidenceList = items;
 
@@ -1560,14 +1418,15 @@ public class AntivirusScanEngine {
         StringBuilder sb = new StringBuilder();
         sb.append("# KotSafe Threat Engine Security Audit Report\n\n");
         sb.append("**Scan Mode:** ").append(result.scanMode != null ? result.scanMode.name() : "FULL").append("\n");
-        sb.append("**Security Score:** ").append(result.securityScore).append("/100\n");
+        sb.append("**Security Score:** ").append(AssessmentPolicy.scoreText(AssessmentPolicy.fromResult(result))).append("\n");
+        sb.append("**Security Outcome:** ").append(AssessmentPolicy.outcome(AssessmentPolicy.fromResult(result))).append("\n");
+        sb.append("**Coverage:** Visible and permitted scope only. ").append(result.coverage.json()).append("\n");
         sb.append("**Threats Detected:** ").append(result.threatsDetected).append("\n");
         sb.append("**Suspicious Items:** ").append(result.suspiciousDetected).append("\n");
         sb.append("**Monitored / Low Risk Items:** ").append(result.monitoredItemsCount).append("\n");
         sb.append("**Protected System Apps:** ").append(result.systemAppsProtected).append("\n");
-        sb.append("**Curated Third-Party Allowlisted Apps:** ").append(result.thirdPartyAllowlistedCount).append("\n");
         sb.append("**Third-Party Findings Suppressed by Allowlist:** ").append(result.thirdPartyFalsePositivesPrevented).append("\n");
-        sb.append("**Third-Party False-Positive Threat Rate:** Not measured; requires labeled evaluation data.\n");
+        sb.append("**Third-Party False-Positive Threat Rate:** Requires labeled evaluation data.\n");
         sb.append("**Total IPs Scanned:** ").append(result.totalIpsScanned).append("\n");
         sb.append("**Total URLs Scanned:** ").append(result.totalUrlsScanned).append("\n");
         sb.append("**Total App Hashes Scanned:** ").append(result.totalHashesScanned).append("\n");
@@ -1580,7 +1439,6 @@ public class AntivirusScanEngine {
         sb.append("|---|---|---|---|\n");
         sb.append("| **System OS False-Positive Rate** | System / OEM apps | Not measured | NOT EVALUATED |\n");
         sb.append("| **Third-Party False-Positive Rate** | Consumer apps | Not measured | NOT EVALUATED |\n");
-        sb.append("| **Allowlisted Packages Evaluated** | Mainstream Consumer App Allowlist | ").append(result.thirdPartyAllowlistedCount).append(" | ACTIVE |\n");
         sb.append("| **Findings Suppressed by Allowlist** | Auto-filtered from Confirmed Threats | ").append(result.thirdPartyFalsePositivesPrevented).append(" | NOT INDEPENDENTLY VERIFIED |\n\n");
 
         sb.append("## Detected Threats & High-Risk Anomalies\n\n");
@@ -1619,29 +1477,32 @@ public class AntivirusScanEngine {
         if (result.threatsDetected > 0) {
             sb.append("- **Urgent:** Immediate manual or automated remediation required for ").append(result.threatsDetected).append(" critical threat(s).\n");
         } else {
-            sb.append("- Device is in a hardened state. Background dual-sentinel protection is actively running.\n");
+            sb.append("- Review assessment outcome and coverage limitations. A scan does not guarantee complete device protection.\n");
         }
 
         return sb.toString();
     }
 
     private static int scanStorageDirectory(Context context, File dir, FileHashDbHelper hashDb, YaraRuleEngine yaraEngine,
-                                            ScanProgressListener listener, int currentCount, int maxFiles, int depth) {
-        if (dir == null || !dir.canRead() || depth > 5 || currentCount >= maxFiles) return currentCount;
+                                            ScanProgressListener listener, int currentCount, int maxFiles, int depth, ScanResult result, ScanContentCache contentCache, List<FileHashEntry> inspectedStorage, Set<String> visited) {
+        if (dir == null || currentCount >= maxFiles) return currentCount;
+        if (depth > 5 || !dir.canRead()) {result.coverage.partial=true;result.coverage.get("storage_files").limitations.put("UNREADABLE_OR_DEPTH_LIMIT");return currentCount;}
         File[] files = null;
         try {
             files = dir.listFiles();
         } catch (Exception ignored) {}
-        if (files == null) return currentCount;
+        if (files == null) {result.coverage.partial=true;result.coverage.get("storage_files").unreadable++;return currentCount;}
 
         for (File f : files) {
+            ScanExecution.boundary();
             if (currentCount >= maxFiles) break;
             try {
+                if (!visited.add(f.getCanonicalPath())) continue;
                 if (f.isDirectory()) {
                     String name = f.getName();
                     if (!name.startsWith(".") && !name.equalsIgnoreCase("Android")
                             && !name.equalsIgnoreCase("data") && !name.equalsIgnoreCase("obb")) {
-                        currentCount = scanStorageDirectory(context, f, hashDb, yaraEngine, listener, currentCount, maxFiles, depth + 1);
+                        currentCount = scanStorageDirectory(context, f, hashDb, yaraEngine, listener, currentCount, maxFiles, depth + 1, result, contentCache, inspectedStorage, visited);
                     }
                 } else if (f.isFile() && f.length() > 0 && f.length() <= 50 * 1024 * 1024) {
                     String name = f.getName();
@@ -1660,16 +1521,16 @@ public class AntivirusScanEngine {
                             || isRansomwareCanary
                             || isDoubleExt;
 
+                    result.coverage.get("storage_files").enumerated++;
                     if (isCandidate) {
                         currentCount++;
+                        result.coverage.get("storage_files").attempted++;
                         if (listener != null) {
                             listener.onFileProgress(f.getName(), currentCount, maxFiles);
                         }
-                        boolean changed = hashDb.isChangedSinceLastScan(f.getAbsolutePath(), f.lastModified());
-                        if (!changed && SignedFeedWorker.enabled(context))
-                            SignedFeedObservations.observe(context,"sha256",hashDb.getSha256ForPath(f.getAbsolutePath()));
-                        if (changed) {
-                            String sha256 = FileHashScanner.computeHash(f, "SHA-256");
+                        ScanContentCache.Content storageContent = contentCache.inspect(f, "storage:" + f.getCanonicalPath(), System.currentTimeMillis());
+                        {
+                            String sha256 = storageContent.hash;
                             SignedFeedObservations.observe(context,"sha256",sha256);
                             if (sha256 != null && !sha256.isEmpty()) {
                                 FileHashEntry entry = new FileHashEntry();
@@ -1698,6 +1559,8 @@ public class AntivirusScanEngine {
                                     entry.threatStatus = FileHashEntry.THREAT_CLEAN;
                                     entry.threatDetails = "KotSafe Application Package (Self Verified)";
                                     hashDb.upsertFileHash(entry);
+                                    inspectedStorage.add(entry);contentCache.inspected(f,storageContent,System.currentTimeMillis());
+                                    result.coverage.get("storage_files").checked++;result.coverage.get("storage_files").fresh++;
                                     continue;
                                 }
 
@@ -1756,11 +1619,14 @@ public class AntivirusScanEngine {
                                 }
 
                                 hashDb.upsertFileHash(entry);
+                                inspectedStorage.add(entry);contentCache.inspected(f,storageContent,System.currentTimeMillis());
+                                result.coverage.get("storage_files").checked++;result.coverage.get("storage_files").fresh++;
+                                if(storageContent.reused)result.coverage.get("storage_files").validatedCached++;
                             }
                         }
-                    }
-                }
-            } catch (Exception ignored) {}
+                    } else {result.coverage.get("storage_files").skipped++;}
+                } else if(f.isFile()) {result.coverage.get("storage_files").enumerated++;result.coverage.get("storage_files").skipped++;}
+            } catch (Exception unreadable) {result.coverage.get("storage_files").failed++;result.coverage.partial=true;}
         }
         return currentCount;
     }

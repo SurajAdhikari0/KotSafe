@@ -175,13 +175,13 @@
         surfaces are neutral rather than blue-grey, so the account page feels
         calm and remains readable in bright daylight.
     -->
-    <color name="profileSheetBg">#FFFFFF</color>
-    <color name="profileCardBg">#F8F9FA</color>
+    <color name="profileSheetBg">#F5F9F7</color>
+    <color name="profileCardBg">#FFFFFF</color>
     <color name="profileCardBorder">#E5E7EB</color>
     <color name="profileTierBadgeBg">#EAF7F2</color>
     <color name="profileTierBadgeFg">#087F5B</color>
-    <color name="profileHeroStart">#F8FAFC</color>
-    <color name="profileHeroEnd">#F1F5F9</color>
+    <color name="profileHeroStart">#E1F5ED</color>
+    <color name="profileHeroEnd">#EAF6F2</color>
     <color name="profileTextPrimary">#172033</color>
     <color name="profileTextSecondary">#667085</color>
     <color name="profileTextTertiary">#475467</color>

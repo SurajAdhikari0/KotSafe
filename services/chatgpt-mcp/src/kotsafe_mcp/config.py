@@ -34,6 +34,9 @@ class Config:
     firebase_web_api_key: str = ""
     firebase_auth_domain: str = ""
     admin_subjects: frozenset[str] = frozenset()
+    external_issuer: str = ""
+    external_jwks: dict | None = None
+    external_introspect_url: str = ""
 
     def __post_init__(self):
         https_origin(self.origin)
@@ -70,6 +73,23 @@ class Config:
                 if (eu.scheme != "https" or eu.hostname != u.hostname or eu.username
                         or eu.password or eu.query or eu.fragment):
                     raise ValueError("OAuth endpoints must use the configured HTTPS issuer host")
+        if self.external_issuer or self.external_jwks is not None or self.external_introspect_url:
+            xu = urlsplit(self.external_issuer)
+            if (xu.scheme != "https" or not xu.hostname or xu.username or xu.password
+                    or xu.query or xu.fragment):
+                raise ValueError("External OAuth issuer must be a trusted HTTPS URL")
+            if not self.external_jwks or not self.external_jwks.get("keys"):
+                raise ValueError("External OAuth issuer requires a pinned public JWKS")
+            if len(self.external_jwks["keys"]) > 16 or any(
+                key.get("kty") != "RSA" or "d" in key or "k" in key
+                for key in self.external_jwks["keys"]
+            ):
+                raise ValueError("Invalid external OAuth public verification keys")
+            if self.external_introspect_url:
+                iu = urlsplit(self.external_introspect_url)
+                if (iu.scheme != "https" or iu.hostname != xu.hostname or iu.username
+                        or iu.password or iu.query or iu.fragment):
+                    raise ValueError("External introspection URL must use the external issuer host")
 
     @property
     def resource(self):
@@ -100,4 +120,10 @@ class Config:
             admin_subjects=frozenset(
                 x.strip() for x in os.environ.get("KOTSAFE_ADMIN_UIDS", "").split(",") if x.strip()
             ),
+            external_issuer=os.environ.get("KOTSAFE_EXTERNAL_OAUTH_ISSUER", "").rstrip("/"),
+            external_jwks=(
+                json.loads(Path(os.environ["KOTSAFE_EXTERNAL_OAUTH_JWKS_FILE"]).read_text())
+                if os.environ.get("KOTSAFE_EXTERNAL_OAUTH_JWKS_FILE") else None
+            ),
+            external_introspect_url=os.environ.get("KOTSAFE_EXTERNAL_OAUTH_INTROSPECT_URL", ""),
         )

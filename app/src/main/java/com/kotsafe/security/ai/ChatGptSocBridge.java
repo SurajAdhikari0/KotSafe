@@ -46,6 +46,8 @@ final class ChatGptSocBridge {
                 .put("observed_at", System.currentTimeMillis() / 1000L)
                 .put("source", "kotsafe_android")
                 .put("overall_score", posture.overallScore)
+                .put("unresolved_high", posture.alertCoverage ? posture.unresolvedHigh : JSONObject.NULL)
+                .put("alert_coverage", posture.alertCoverage ? "local_store" : "unknown")
                 .put("posture_grade", safe(posture.postureGrade, 32))
                 .put("security_patch_date", safe(posture.securityPatchDate, 32))
                 .put("patch_age_months", posture.patchAgeMonths)
@@ -68,7 +70,9 @@ final class ChatGptSocBridge {
         try {
             AlertStore alerts = AlertStore.getInstance(context);
             out.put("alert_total_count", alerts.getTotalCount())
-                    .put("alert_high_severity_count", alerts.getHighSeverityCount())
+                    .put("original_high_count", alerts.getHighSeverityCount())
+                    .put("reviewed_drift", posture.reviewedDrift)
+                    .put("alert_high_severity_count", posture.alertCoverage ? posture.unresolvedHigh : JSONObject.NULL)
                     .put("alert_raw_events_count", alerts.getRawEventsCount());
         } catch (Exception ignored) {}
 
@@ -101,42 +105,61 @@ final class ChatGptSocBridge {
         return out;
     }
 
-    static JSONObject getSecurityReport(Context context) throws Exception {
-        ScanReportDbHelper db = ScanReportDbHelper.getInstance(context);
-        ScanReportEntry report = db.getLatestReport();
-        JSONObject out = new JSONObject()
-                .put("observed_at", System.currentTimeMillis() / 1000L)
-                .put("source", "kotsafe_android");
-        if (report == null) {
-            out.put("report_available", false);
-        } else {
-            out.put("report_available", true)
+    static JSONObject scanSummary(ScanReportEntry report) throws Exception {
+        JSONObject out=scanCounts(report);out.remove("coverage");return out;
+    }
+
+    static JSONObject scanCounts(ScanReportEntry report) throws Exception {
+        return com.kotsafe.security.model.AssessmentPolicy.project(report).put("report_available", true)
+                    .put("report_id", report.id)
+                    .put("scan_job_id", report.scanJobId == null ? JSONObject.NULL : report.scanJobId)
+                    .put("origin_operation_id", report.originOperationId == null ? JSONObject.NULL : report.originOperationId)
+                    .put("origin_type", report.originType == null ? "UNKNOWN" : report.originType)
+                    .put("visible_app_coverage",report.coverageNotes == null ? JSONObject.NULL : safe(report.coverageNotes,180))
                     .put("report_timestamp_ms", report.timestamp)
                     .put("scan_mode", safe(report.scanMode, 24))
                     .put("is_background", report.isBackground)
-                    .put("security_score", report.securityScore)
                     .put("threats_detected", report.threatsDetected)
                     .put("suspicious_detected", report.suspiciousDetected)
                     .put("low_risk_count", report.lowRiskCount)
+                    .put("split_apks_scanned", report.splitsScanned)
+                    .put("storage_files_scanned", report.storageScanned)
                     .put("packages_scanned", report.packagesScanned)
                     .put("ips_scanned", report.ipsScanned)
                     .put("urls_scanned", report.urlsScanned)
                     .put("duration_ms", report.durationMs)
                     .put("summary", safe(report.summary, MAX_STR));
-        }
+    }
 
+    static JSONObject getSecurityReport(Context context) throws Exception {
+        return getSecurityReport(context, null);
+    }
+
+    static JSONObject getSecurityReport(Context context, String requestedId) throws Exception {
+        ScanReportDbHelper db = ScanReportDbHelper.getInstance(context);
+        com.kotsafe.security.model.ScanJobRepository jobs = new com.kotsafe.security.model.ScanJobRepository(context);
+        com.kotsafe.security.model.ScanJobRepository.Job active = jobs.active();
+        com.kotsafe.security.model.ScanJobRepository.Job requested = requestedId == null ? null : jobs.get(requestedId);
+        java.util.List<com.kotsafe.security.model.ScanJobRepository.Job> last = jobs.listForBinding(1, 0, ScanToolBridge.binding(context));
+        com.kotsafe.security.model.ScanJobRepository.Job relevant = requested != null ? requested : (last.isEmpty() ? null : last.get(0));
+        ScanReportEntry latest = ScanToolBridge.latestVisible(context, false);
+        ScanReportEntry valid = ScanToolBridge.latestVisible(context, true);
+        if(requested != null && !ScanToolBridge.visible(context,requested)) throw new IllegalArgumentException("Scan job unavailable");
+        ScanReportEntry own = requested == null ? null : db.getReportForJob(requested.id);
+        ScanReportEntry report = requested == null ? latest : own;
+        JSONObject out = report == null ? new JSONObject().put("report_available", false) : scanCounts(report);
+        boolean completed = relevant != null && relevant.state == com.kotsafe.security.model.ScanJobRepository.State.COMPLETED
+                && relevant.reportId > 0 && db.getReportForJob(relevant.id) != null;
+        out.put("observed_at", System.currentTimeMillis()/1000L).put("source", "kotsafe_android")
+                .put("active_scan", (active == null || !ScanToolBridge.visible(context,active)) ? JSONObject.NULL : active.json(System.currentTimeMillis()))
+                .put("active_scan_completed", completed)
+                .put("is_previous_assessment", report != null && relevant != null && !relevant.id.equals(report.scanJobId))
+                .put("latest_completed_report", latest == null ? JSONObject.NULL : scanSummary(latest))
+                .put("latest_valid_assessment", valid == null ? JSONObject.NULL : scanSummary(valid))
+                .put("requested_job_report", own == null ? JSONObject.NULL : scanSummary(own));
         JSONArray recent = new JSONArray();
-        try {
-            for (ScanReportEntry entry : db.getAllReports(5)) {
-                recent.put(new JSONObject()
-                        .put("timestamp_ms", entry.timestamp)
-                        .put("scan_mode", safe(entry.scanMode, 24))
-                        .put("score", entry.securityScore)
-                        .put("threats", entry.threatsDetected)
-                        .put("suspicious", entry.suspiciousDetected)
-                        .put("summary", safe(entry.summary, 160)));
-            }
-        } catch (Exception ignored) {}
+        for (ScanReportEntry entry : db.historyForBinding(5,0,ScanToolBridge.binding(context),false)) if(ScanToolBridge.visibleReport(context,entry)) recent.put(scanSummary(entry)
+                .put("timestamp_ms", entry.timestamp).put("threats", entry.threatsDetected).put("suspicious", entry.suspiciousDetected));
         out.put("recent_reports", recent);
 
         JSONArray findings = new JSONArray();
@@ -149,7 +172,7 @@ final class ChatGptSocBridge {
                         || alert.type == AlertRecord.AlertType.SMARTSCREEN
                         || alert.type == AlertRecord.AlertType.DNS_ANOMALY
                         || alert.type == AlertRecord.AlertType.TLS_ERROR) {
-                    findings.put(projectAlert(alert));
+                    findings.put(projectAlert(context, alert));
                 }
             }
         } catch (Exception ignored) {}
@@ -166,7 +189,7 @@ final class ChatGptSocBridge {
         try {
             for (AlertRecord alert : AlertStore.getInstance(context).getAll()) {
                 if (alertsArray.length() >= 12) break;
-                alertsArray.put(projectAlert(alert));
+                alertsArray.put(projectAlert(context, alert));
             }
         } catch (Exception ignored) {}
         out.put("recent_alerts", alertsArray);
@@ -328,10 +351,13 @@ final class ChatGptSocBridge {
         return "DOMAIN";
     }
 
-    private static JSONObject projectAlert(AlertRecord a) throws Exception {
+    static JSONObject projectAlert(Context context, AlertRecord a) throws Exception {
+        AlertRecord.Severity current = com.kotsafe.security.model.SocReview.currentSeverity(context, a);
         return new JSONObject()
                 .put("id", safe(a.id, 64))
-                .put("severity", a.severity != null ? a.severity.name() : "INFO")
+                .put("severity", current != null ? current.name() : "INFO")
+                .put("original_severity", a.severity != null ? a.severity.name() : "INFO")
+                .put("assessment", current != a.severity ? "legacy-v3 drift only, verdict unknown" : JSONObject.NULL)
                 .put("type", a.type != null ? a.type.name() : "GENERAL")
                 .put("title", safe(a.title, 120))
                 .put("message", safe(a.message, MAX_STR))

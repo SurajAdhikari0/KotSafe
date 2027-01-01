@@ -170,7 +170,7 @@ public class AppTrustEvaluator {
         p.targetSdk = ai != null ? ai.targetSdkVersion : 0;
         p.firstInstallTime = pi.firstInstallTime;
         p.hasLauncherIcon = pm.getLaunchIntentForPackage(pi.packageName) != null;
-        p.isKotSafeSelf = pi.packageName != null && (pi.packageName.equals(ctx.getPackageName()) || pi.packageName.startsWith("com.kotsafe.security") || pi.packageName.startsWith("com.kotsafe.security"));
+        p.isKotSafeSelf = pi.packageName != null && (pi.packageName.equals(ctx.getPackageName()));
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             p.isTestOnly = ai != null && (ai.flags & ApplicationInfo.FLAG_TEST_ONLY) != 0;

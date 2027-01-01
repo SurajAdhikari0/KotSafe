@@ -43,6 +43,10 @@ class KotEngineBridge {
         listener?.invoke(conns)
     }
 
+    @Volatile
+    var isInitialized: Boolean = false
+        private set
+
     fun init(
         maxConnections: Int = 8192,
         idleTimeoutSecs: Int = 120,
@@ -50,7 +54,11 @@ class KotEngineBridge {
         snaplen: Int = 0,
         resolveUid: Boolean = true,
         payloadMode: Int = 1
-    ): Int = nativeInit(maxConnections, idleTimeoutSecs, logRingCapacity, snaplen, resolveUid, payloadMode)
+    ): Int {
+        val rc = nativeInit(maxConnections, idleTimeoutSecs, logRingCapacity, snaplen, resolveUid, payloadMode)
+        isInitialized = (rc == 0)
+        return rc
+    }
 
     fun startCapture(tunFd: Int): Int = nativeStartCapture(tunFd)
     fun stopCapture() = nativeStopCapture()
@@ -61,7 +69,10 @@ class KotEngineBridge {
     /** Returns [pktsSent, bytesSent, pktsRcvd, bytesRcvd, blockedPkts, parseErrors, activeConnections, totalConnections, dnsQueries] */
     fun getStats(): LongArray = nativeGetStats()
 
-    fun destroy() = nativeDestroy()
+    fun destroy() {
+        isInitialized = false
+        nativeDestroy()
+    }
 
     fun getPayload(proto: Int, srcIp: String, srcPort: Int, dstIp: String, dstPort: Int, dir: Int = 0): ByteArray? =
         nativeGetPayload(proto, srcIp, srcPort, dstIp, dstPort, dir)

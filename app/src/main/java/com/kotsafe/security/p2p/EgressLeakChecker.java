@@ -212,17 +212,6 @@ public final class EgressLeakChecker {
                     report.isResidential = classifyResidential(report.egressIsp, report.egressIp);
                     report.egressIspType = report.isResidential ? "Residential Broadband" :
                             (isKnownDatacenter(report.egressIsp) ? "Datacenter / Cloud Relay" : "Peer Gateway");
-
-                    if (report.egressCountry.isEmpty()) {
-                        if (report.egressIsp.endsWith(".in") || report.egressIsp.contains(".in.")) {
-                            report.egressCountry = "IN";
-                            if (report.egressIsp.contains("-mum-") || report.egressIsp.contains("mumbai")) {
-                                report.egressColo = "BOM";
-                            } else if (report.egressIsp.contains("-del-") || report.egressIsp.contains("delhi")) {
-                                report.egressColo = "DEL";
-                            }
-                        }
-                    }
                 }
 
                 if (!report.directIp.isEmpty()) {

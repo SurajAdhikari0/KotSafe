@@ -51,7 +51,8 @@ class VpnNetworkMonitor @JvmOverloads constructor(
     private val onDnsServerChanged: (String) -> Unit,
     private val onPrivateDnsBlockStateChanged: (Boolean) -> Unit,
     private val onNetworkRouteReset: () -> Unit = {},
-    private val onDnsServerV6Changed: (String?) -> Unit = {}
+    private val onDnsServerV6Changed: (String?) -> Unit = {},
+    private val shouldUseSystemDns: () -> Boolean = { true }
 ) {
     companion object {
         private const val TAG = "VpnNetworkMonitor"
@@ -132,7 +133,7 @@ class VpnNetworkMonitor @JvmOverloads constructor(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
                     onUnderlyingNetworkChanged(null)
                 }
-                if (Prefs.useSystemDns(prefs) || settings.root_capture) {
+                if (useSystemDnsForRoute()) {
                     emitDnsIfChanged(fallbackDns)
                     emitDnsV6IfChanged(Prefs.getDnsServerV6(prefs))
                 }
@@ -283,7 +284,7 @@ class VpnNetworkMonitor @JvmOverloads constructor(
         if (lp != null) {
             handleLinkProperties(lp)
             applyDnsFromLinkProperties(lp, fallbackDns)
-        } else if (Prefs.useSystemDns(prefs) || settings.root_capture) {
+        } else if (useSystemDnsForRoute()) {
             val resolved = try { Utils.getDnsServer(cm, network) } catch (_: Exception) { null }
             emitDnsIfChanged(resolved ?: fallbackDns)
             val resolvedV6 = try { Utils.getDnsServerV6(cm, network) } catch (_: Exception) { null }
@@ -291,8 +292,11 @@ class VpnNetworkMonitor @JvmOverloads constructor(
         }
     }
 
+    private fun useSystemDnsForRoute(): Boolean =
+        shouldUseSystemDns() && (Prefs.useSystemDns(prefs) || settings.root_capture)
+
     private fun applyDnsFromLinkProperties(lp: LinkProperties, fallbackDns: String) {
-        if (!Prefs.useSystemDns(prefs) && !settings.root_capture) return
+        if (!useSystemDnsForRoute()) return
         var v4Dns: String? = null
         var v6Dns: String? = null
         for (addr in lp.dnsServers) {

@@ -72,9 +72,14 @@ public class GatewayProfile {
     }
 
     public String getCountryBadge() {
-        String code = !countryCode.isEmpty() ? countryCode : "IN";
+        String code = countryCode != null ? countryCode.trim().toUpperCase(java.util.Locale.ROOT) : "";
+        if (code.isEmpty()) {
+            return "🌐 Unknown • Priority " + priority;
+        }
         String flag = GeofenceAccessPolicy.getCountryEmoji(code);
-        String nameStr = !countryName.isEmpty() ? countryName : GeofenceAccessPolicy.getCountryDisplayName(code);
+        String nameStr = (countryName != null && !countryName.trim().isEmpty())
+                ? countryName
+                : GeofenceAccessPolicy.getCountryDisplayName(code);
         return flag + " " + nameStr + " • Priority " + priority;
     }
 

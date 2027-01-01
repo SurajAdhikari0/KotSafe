@@ -11,6 +11,7 @@ set(KOTENGINE_SOURCES
     pcapng_writer.c
     pcap_reader.c
     l7_inspect.c
+    tls_stream.c
     geoip.c
     payload_buffer.c
     pcap_stream_server.c
@@ -47,6 +48,12 @@ target_compile_options(kotengine PRIVATE -Wall -Wextra -O2)
 if(NOT ANDROID)
     include(CTest)
     if(BUILD_TESTING)
+        add_executable(test_tls_reference test_tls_reference.c tls_stream.c l7_inspect.c quic_inspect.c entropy.c ja4.c)
+        target_link_libraries(test_tls_reference m)
+        add_test(NAME tls_reference COMMAND test_tls_reference)
+        add_executable(test_ja4_entropy test_ja4_entropy.c ja4.c entropy.c)
+        target_link_libraries(test_ja4_entropy m)
+        add_test(NAME ja4_entropy COMMAND test_ja4_entropy)
         add_executable(test_network_policy test_network_policy.c network_policy.c firewall.c blacklist.c)
         target_link_libraries(test_network_policy pthread)
         target_compile_options(test_network_policy PRIVATE -Wall -Wextra -Werror)
@@ -60,5 +67,10 @@ if(NOT ANDROID)
         target_link_libraries(test_capture_policy pthread m)
         target_compile_options(test_capture_policy PRIVATE -Wall -Wextra)
         add_test(NAME capture_policy COMMAND test_capture_policy)
+        add_executable(test_dns_socks5 test_dns_socks5.c ${KOTENGINE_SOURCES})
+        target_include_directories(test_dns_socks5 PRIVATE host_test)
+        target_link_libraries(test_dns_socks5 pthread m)
+        target_compile_options(test_dns_socks5 PRIVATE -Wall -Wextra)
+        add_test(NAME dns_socks5 COMMAND test_dns_socks5)
     endif()
 endif()

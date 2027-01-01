@@ -241,7 +241,7 @@ public class AiClientEngine {
                 + "}";
 
         String userMsg = "Scan Mode: " + report.scanMode + "\n"
-                + "Security Score: " + report.securityScore + "/100\n"
+                + "Security Score: " + com.kotsafe.security.model.AssessmentPolicy.scoreText(report) + "\n"
                 + "Threats Flagged: " + report.threatsDetected + "\n"
                 + "Suspicious Items: " + report.suspiciousDetected + "\n"
                 + "Packages Scanned: " + report.packagesScanned + "\n"
@@ -326,7 +326,7 @@ public class AiClientEngine {
         if (report.threatsDetected > 0) {
             res.threatRiskScore = Math.min(100, 60 + (report.threatsDetected * 15));
             res.falsePositiveChance = 10;
-            res.aiAssessment = "Flagged " + report.threatsDetected + " confirmed threat(s) across audited packages and storage. Security score dropped to " + report.securityScore + "/100.";
+            res.aiAssessment = "Flagged " + report.threatsDetected + " confirmed threat(s) across audited packages and storage. Security score dropped to " + com.kotsafe.security.model.AssessmentPolicy.scoreText(report) + ".";
             res.recommendedAction = "Isolate flagged threats into Quarantine Vault immediately.";
         } else if (report.suspiciousDetected > 0) {
             res.threatRiskScore = 35;

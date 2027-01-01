@@ -19,7 +19,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * Architecture:
  *   1. Check TiCacheDb first (no network call if cached and not expired).
  *   2. Route to all enabled providers in order.
- *   3. Merge results — take the highest risk score across providers.
+ *   3. Merge matched indicator observations without multiplying overlapping votes.
  *   4. Store merged result in TiCacheDb for future lookups.
  *
  * Adding a new provider: implement ThreatIntelProvider, add to buildProviders().
@@ -81,18 +81,19 @@ public class ThreatIntelRouter {
     // ─── Public query API ─────────────────────────────────────────────────────
 
     public ThreatIntelProvider.ThreatReport queryHash(String sha256) {
-        if (sha256 == null || sha256.isEmpty()) return null;
-        return route(sha256, "HASH", p -> p.queryHash(sha256));
+        if (sha256 == null || !sha256.trim().matches("(?i)[0-9a-f]{64}")) return null;
+        String hash = sha256.trim().toLowerCase(java.util.Locale.ROOT);
+        return route(hash, "HASH", p -> p.queryHash(hash));
     }
 
     public ThreatIntelProvider.ThreatReport queryIp(String ip) {
-        if (ip == null || ip.isEmpty()) return null;
+        if (!ThreatIntelAggregator.publicAddress(ip)) return null;
         return route(ip, "IP", p -> p.queryIp(ip));
     }
 
     public ThreatIntelProvider.ThreatReport queryDomain(String domain) {
         if (domain == null || domain.isEmpty()) return null;
-        String host = reputationHost(domain);
+        String host = ThreatIntelAggregator.host(domain);
         if (host == null) return null;
         if (android.util.Patterns.IP_ADDRESS.matcher(host).matches()) {
             return ThreatIntelManager.isPrivateOrLocalIp(host) ? null : queryIp(host);
@@ -125,125 +126,78 @@ public class ThreatIntelRouter {
         ThreatIntelProvider.ThreatReport query(ThreatIntelProvider provider);
     }
 
-    private ThreatIntelProvider.ThreatReport route(String iocValue, String iocType,
-                                                    ProviderQuery queryFn) {
-        // Step 1: Cache hit?
+    private final java.util.Map<String,Long> nextQuery = new java.util.HashMap<>();
+    private final java.util.Map<String,String> providerState = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private final java.util.Map<String,Integer> used = new java.util.HashMap<>();
+    private synchronized boolean admit(String code) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (nextQuery.getOrDefault(code,0L) <= now) {
+            nextQuery.put(code, now + ("VT".equals(code) ? 15000L : 2000L));
+            used.put(code,0);
+        }
+        int n = used.getOrDefault(code,0);
+        if (n >= ("VT".equals(code) ? 1 : 2)) return false;
+        used.put(code,n+1);
+        return true;
+    }
+
+    public java.util.Map<String,String> status() {
+        java.util.Map<String,String> out = new java.util.TreeMap<>();
+        for (ThreatIntelProvider p : mProviders) {
+            String code = p.getProviderCode();
+            try {
+                out.put(code, p.isAvailable() ? providerState.getOrDefault(code,"not checked") : "unavailable");
+            } catch (RuntimeException failure) { out.put(code,"unknown"); }
+        }
+        return out;
+    }
+
+    private ThreatIntelProvider.ThreatReport route(String iocValue, String iocType, ProviderQuery queryFn) {
+        long now = System.currentTimeMillis();
         TiCacheDb.CacheEntry cached = mCache.lookup(iocValue);
-        if (cached != null) {
-            Log.d(TAG, "Cache hit for " + iocValue + " [" + cached.provider + "]");
+        if (cached != null && iocType.equals(cached.iocType) && now >= cached.fetchedAt &&
+                now - cached.fetchedAt < ThreatIntelAggregator.TTL && cached.expiresAt > now
+                && cached.details != null && cached.details.startsWith("TI-v2 | ")) {
             ThreatIntelProvider.ThreatReport report = cacheEntryToReport(cached);
             if (report.hasVerdict()) return report;
         }
-
-        // Step 2: Query all enabled providers
-        ThreatIntelProvider.ThreatReport merged = null;
-        int queriedCount = 0;
-
+        java.util.Map<String,ThreatIntelProvider.ThreatReport> inputs = new java.util.LinkedHashMap<>();
+        boolean partial = false;
+        java.util.Set<String> queried = new java.util.HashSet<>();
         for (ThreatIntelProvider provider : mProviders) {
-            if (!provider.isAvailable()) continue;
+            String code = provider.getProviderCode();
+            if ("MB".equals(code) && !"HASH".equals(iocType)) continue;
             try {
-                ThreatIntelProvider.ThreatReport result = queryFn.query(provider);
-                if (result == null || !result.hasVerdict()) continue;
-
-                queriedCount++;
-                Log.d(TAG, provider.getProviderCode() + " → " + iocValue +
-                        " riskScore=" + result.riskScore + " verdict=" + result.verdict);
-
-                merged = merge(merged, result);
-
-                // Short-circuit: if already confirmed malicious by one provider, stop querying
-                if (merged.isMalicious && merged.riskScore >= 90) {
-                    Log.d(TAG, "High-confidence malicious, stopping provider chain");
-                    break;
+                if (!provider.isAvailable() || !queried.add(code)) continue;
+                if (!admit(code)) {
+                    providerState.put(code,"rate limited");
+                    partial = true;
+                    continue;
                 }
-            } catch (Exception e) {
-                Log.e(TAG, "Provider " + provider.getProviderCode() + " error: " + e.getMessage());
+                ThreatIntelProvider.ThreatReport result = queryFn.query(provider);
+                boolean usable = result != null && result.hasVerdict() && iocValue.equalsIgnoreCase(result.iocValue);
+                providerState.put(code,usable ? "responded" : "no verdict");
+                if (!usable) { partial = true; continue; }
+                inputs.put(code,result);
+                if (result.exactSampleMatch && "MB".equals(code)) break;
+            } catch (Exception unavailable) {
+                partial = true;
+                providerState.put(code,"lookup failed");
             }
         }
-
-        if (merged == null) {
-            // No providers available or all failed
-            ThreatIntelProvider.ThreatReport unknown = new ThreatIntelProvider.ThreatReport();
-            unknown.iocValue = iocValue;
-            unknown.iocType = iocType;
-            unknown.verdict = "UNKNOWN";
-            unknown.provider = "NONE";
-            return unknown;
+        ThreatIntelProvider.ThreatReport merged = ThreatIntelAggregator.combine(iocValue,iocType,inputs);
+        if (partial && merged.isVerifiedClean()) {
+            merged.verdict = "UNKNOWN";
+            merged.details = "Incomplete provider coverage";
         }
-
-        // Step 3: Cache merged result
-        mCache.store(
-                iocValue, iocType,
-                merged.provider,
-                merged.isMalicious, merged.isSuspicious,
-                merged.riskScore, merged.verdict,
-                merged.malwareFamily, merged.details,
-                TiCacheDb.DEFAULT_TTL_MS
-        );
-
+        if (merged.hasVerdict()) {
+            merged.details = "TI-v2 | " + merged.details;
+            mCache.store(iocValue,iocType,merged.provider,merged.isMalicious,merged.isSuspicious,
+                    merged.riskScore,merged.verdict,merged.malwareFamily,merged.details,
+                    partial ? 60000L : ThreatIntelAggregator.TTL);
+        }
         return merged;
-    }
-
-    /**
-     * Merge two ThreatReports — keep the highest risk score and most severe verdict.
-     * Provider name becomes a comma-separated list of contributors.
-     */
-    private ThreatIntelProvider.ThreatReport merge(ThreatIntelProvider.ThreatReport existing,
-                                                    ThreatIntelProvider.ThreatReport incoming) {
-        if (existing == null) return incoming;
-        if (incoming == null) return existing;
-
-        ThreatIntelProvider.ThreatReport merged = new ThreatIntelProvider.ThreatReport();
-        merged.iocValue = existing.iocValue;
-        merged.iocType = existing.iocType;
-
-        // Take highest risk score
-        if (incoming.riskScore > existing.riskScore) {
-            merged.riskScore = incoming.riskScore;
-            merged.malwareFamily = incoming.malwareFamily != null ? incoming.malwareFamily : existing.malwareFamily;
-            merged.details = incoming.details;
-        } else {
-            merged.riskScore = existing.riskScore;
-            merged.malwareFamily = existing.malwareFamily != null ? existing.malwareFamily : incoming.malwareFamily;
-            merged.details = existing.details;
-        }
-
-        merged.isMalicious = existing.isMalicious || incoming.isMalicious;
-        merged.isSuspicious = existing.isSuspicious || incoming.isSuspicious;
-        merged.confidence = Math.max(existing.confidence, incoming.confidence);
-
-        // Combined provider string e.g. "OTX, MalwareBazaar"
-        merged.provider = combineProviders(existing.provider, incoming.provider);
-
-        // Final verdict based on merged state
-        merged.verdict = merged.isMalicious ? "MALICIOUS"
-                : merged.isSuspicious ? "SUSPICIOUS"
-                : verdictFromScore(merged.riskScore);
-
-        // Append additional details
-        if (incoming.details != null && !incoming.details.equals(existing.details)) {
-            if (merged.details != null && !merged.details.isEmpty()) {
-                merged.details += " | " + incoming.details;
-            } else {
-                merged.details = incoming.details;
-            }
-        }
-
-        return merged;
-    }
-
-    private String verdictFromScore(int score) {
-        if (score >= 80) return "MALICIOUS";
-        if (score >= 60) return "HIGH";
-        if (score >= 30) return "SUSPICIOUS";
-        return "SAFE";
-    }
-
-    private String combineProviders(String a, String b) {
-        if (a == null || a.isEmpty()) return b;
-        if (b == null || b.isEmpty()) return a;
-        if (a.equals(b)) return a;
-        return a + ", " + b;
     }
 
     private ThreatIntelProvider.ThreatReport cacheEntryToReport(TiCacheDb.CacheEntry e) {
@@ -252,6 +206,8 @@ public class ThreatIntelRouter {
         r.iocValue = e.iocValue;
         r.iocType = e.iocType;
         r.isMalicious = e.isMalicious;
+        r.exactSampleMatch = e.isMalicious && "HASH".equals(e.iocType);
+        r.confidence = r.exactSampleMatch ? .95f : e.isSuspicious ? .40f : 0f;
         r.isSuspicious = e.isSuspicious;
         r.riskScore = e.riskScore;
         r.verdict = e.verdict;

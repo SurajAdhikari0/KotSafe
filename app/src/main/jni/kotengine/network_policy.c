@@ -100,6 +100,7 @@ bool netcap_network_policy_replace(netcap_network_policy_t *p, int source, bool 
         qsort(next->uids, uid_count, sizeof(*next->uids), compare_uid);
     }
     if (domain_count > 0) {
+        for (size_t i = 0; i < domain_count; ++i) if (!valid_domain(domains[i])) goto fail;
         if (!netcap_firewall_add_blocked_domains_batch(next->domains, domains, domain_count)) goto fail;
     }
     for (size_t i = 0; i < cidr_count; i++) if (!add_cidr(next->ips, cidrs[i])) goto fail;

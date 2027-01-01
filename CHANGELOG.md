@@ -1,3 +1,12 @@
+## Unreleased corrective candidate for 2.1.6-beta
+
+Release gates are pending; the application version remains 2.1.5-beta/code 103.
+Adds durable scan jobs, exact correlation, atomic report finalization, shared scan
+coordination, cooperative controls, interruption evidence, centralized assessment
+projection, validated content-only cache policies, current-job coverage, CUSTOM
+scope, six MCP scan tools, scoped report retrieval and additive migrations.
+See docs/ANTIVIRUS_SCAN_LIFECYCLE.md and docs/RELEASE_2_1_6_VERIFICATION.md.
+
 # Changelog
 
 ## [2.1.0] - KotSafe Clean-Room Architecture - 2026-10-03

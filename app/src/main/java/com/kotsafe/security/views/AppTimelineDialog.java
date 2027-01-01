@@ -198,6 +198,8 @@ public class AppTimelineDialog extends BottomSheetDialogFragment {
             mPackageName = app.getPackageName();
             appName.setText(app.getName() + "  •  " + app.getPackageName() + "  •  UID " + mUid);
             if (app.getIcon() != null) icon.setImageDrawable(app.getIcon());
+            appName.append("  ·  Security passport");
+            appName.setOnClickListener(v -> AppPassport.show(requireActivity(),mPackageName));
             loadPermissionHistory(mPackageName);
         } else {
             appName.setText("UID " + mUid);

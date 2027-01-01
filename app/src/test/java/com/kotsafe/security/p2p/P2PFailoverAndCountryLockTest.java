@@ -56,6 +56,18 @@ public class P2PFailoverAndCountryLockTest {
         assertEquals("SG", GatewayProfileManager.autoDetectCountry("Singapore Relay"));
         assertEquals("DE", GatewayProfileManager.autoDetectCountry("Frankfurt Server"));
         assertEquals("QA", GatewayProfileManager.autoDetectCountry("Doha Hub"));
+        assertEquals("NP", GatewayProfileManager.autoDetectCountry("Kathmandu Home Node"));
+        // Unknown or substring-tricky names must never default to IN, US, DE, or SG
+        assertEquals("", GatewayProfileManager.autoDetectCountry(null));
+        assertEquals("", GatewayProfileManager.autoDetectCountry("Home Office Node"));
+        assertEquals("", GatewayProfileManager.autoDetectCountry("Custom Asus Relay"));
+        assertEquals("", GatewayProfileManager.autoDetectCountry("Message Gateway"));
+    }
+
+    @Test
+    public void testUnknownCountryBadgeNeverDefaultsToIndia() {
+        GatewayProfile profile = new GatewayProfile("p_unknown", "Home Fiber", "bundle", "token", 1000L, "203.0.113.10");
+        assertEquals("🌐 Unknown • Priority 1", profile.getCountryBadge());
     }
 
     @Test

@@ -4,9 +4,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 Id = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
 Key = Annotated[str, Field(min_length=16, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")]
 ErrorCode = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[A-Z0-9_]+$")]
-Action = Literal["get_device_status", "get_soc_posture", "find_my_device", "get_traffic_summary", "get_network_incidents",
+Action = Literal["get_scan_status", "control_scan", "list_scan_jobs", "get_scan_findings", "get_scan_history", "get_antivirus_diagnostics", "submit_false_positive_feedback", "reanalyze_security_finding", "get_threat_confidence", "get_tls_fingerprint_history", "get_application_integrity", "get_incident_evidence", "investigate_security_finding", "get_false_positive_statistics", "get_incident_timeline", "get_detection_engine_status", "get_protection_timeline", "get_shared_scan_report", "get_device_status", "get_soc_posture", "find_my_device", "get_traffic_summary", "get_network_incidents",
                  "run_local_analysis", "get_security_report", "get_diagnostics", "list_exit_nodes",
-                 "set_firewall_state", "set_vpn_state", "start_scan", "probe_exit_nodes",
+                 "set_firewall_state", "set_vpn_state", "set_exit_node_state", "start_scan", "probe_exit_nodes",
                  "recommend_exit_node", "lookup_threat_indicator", "contain_threat"]
 
 OPERATION_STATES = frozenset((
@@ -63,17 +63,40 @@ CAPABILITIES = frozenset(("status", "traffic", "local_ai", "reports", "diagnosti
                          "firewall", "vpn", "exit_nodes", "scans", "threat_intelligence",
                          "dns", "app_policies", "capture_tools", "automation", "quarantine"))
 SCOPES = frozenset("kotsafe:" + name for name in CAPABILITIES)
-ACTION_CAPABILITY = dict(zip(
-    ("get_device_status", "get_soc_posture", "find_my_device", "get_traffic_summary", "get_network_incidents",
-     "run_local_analysis", "get_security_report", "get_diagnostics", "list_exit_nodes",
-     "set_firewall_state", "set_vpn_state", "start_scan", "probe_exit_nodes",
-     "recommend_exit_node", "lookup_threat_indicator", "contain_threat"),
-    ("status", "status", "traffic", "traffic",
-     "local_ai", "reports", "diagnostics", "exit_nodes",
-     "firewall", "vpn", "scans", "exit_nodes",
-     "exit_nodes", "threat_intelligence", "firewall")
-))
-READ_ACTIONS = frozenset(("get_device_status", "get_soc_posture", "find_my_device", "get_traffic_summary", "get_network_incidents",
+ACTION_CAPABILITY = {
+    "get_scan_status": "scans", "control_scan": "scans", "list_scan_jobs": "scans",
+    "get_scan_findings": "reports", "get_scan_history": "reports", "get_antivirus_diagnostics": "diagnostics",
+    "submit_false_positive_feedback": "traffic",
+    "reanalyze_security_finding": "traffic",
+    "get_threat_confidence": "traffic",
+    "get_tls_fingerprint_history": "traffic",
+    "get_application_integrity": "traffic",
+    "get_incident_evidence": "traffic",
+    "investigate_security_finding": "traffic",
+    "get_false_positive_statistics": "traffic",
+    "get_incident_timeline": "traffic",
+    "get_detection_engine_status": "status",
+    "get_protection_timeline": "status",
+    "get_shared_scan_report": "reports",
+    "get_device_status": "status",
+    "get_soc_posture": "status",
+    "find_my_device": "status",
+    "get_traffic_summary": "traffic",
+    "get_network_incidents": "traffic",
+    "run_local_analysis": "local_ai",
+    "get_security_report": "reports",
+    "get_diagnostics": "diagnostics",
+    "list_exit_nodes": "exit_nodes",
+    "set_firewall_state": "firewall",
+    "set_vpn_state": "vpn",
+    "set_exit_node_state": "exit_nodes",
+    "start_scan": "scans",
+    "probe_exit_nodes": "exit_nodes",
+    "recommend_exit_node": "exit_nodes",
+    "lookup_threat_indicator": "threat_intelligence",
+    "contain_threat": "firewall",
+}
+READ_ACTIONS = frozenset(("get_scan_status", "list_scan_jobs", "get_scan_findings", "get_scan_history", "get_antivirus_diagnostics", "reanalyze_security_finding", "get_threat_confidence", "get_tls_fingerprint_history", "get_application_integrity", "get_incident_evidence", "investigate_security_finding", "get_false_positive_statistics", "get_incident_timeline", "get_detection_engine_status", "get_protection_timeline", "get_shared_scan_report", "get_device_status", "get_soc_posture", "find_my_device", "get_traffic_summary", "get_network_incidents",
                           "get_security_report", "get_diagnostics", "list_exit_nodes",
                           "recommend_exit_node", "lookup_threat_indicator"))
 
@@ -138,7 +161,7 @@ class CompleteHandoff(StrictModel):
 
 class Poll(StrictModel):
     permissions: list[str] = Field(max_length=32)
-    supported_actions: list[Action] = Field(max_length=32)
+    supported_actions: list[Action] = Field(max_length=64)
 
 
 class ProbeTokenRequest(StrictModel):
@@ -191,6 +214,8 @@ class Result(StrictModel):
 
 class Parameters(StrictModel):
     enabled: bool | None = None
+    share_gps: bool | None = None
+    local_network_full: bool | None = None
     question: str | None = Field(default=None, max_length=2000)
     goal: Literal["gaming", "download"] | None = None
     indicator: str | None = Field(default=None, min_length=1, max_length=253)
@@ -200,6 +225,11 @@ class Parameters(StrictModel):
 
     def for_action(self, action: str) -> dict:
         data = self.model_dump(exclude_none=True)
+        if action == "set_exit_node_state":
+            allowed = {"enabled", "share_gps", "local_network_full"}
+            if not data or not set(data) <= allowed:
+                raise ValueError("Provide at least one exit node setting: enabled, share_gps, or local_network_full")
+            return data
         expected = (
             {"enabled"} if action in ("set_firewall_state", "set_vpn_state") else
             {"question"} if action == "run_local_analysis" else
@@ -239,3 +269,65 @@ class Denied(Exception):
 
 class Limited(Exception):
     """A resource budget or command capacity was reached."""
+
+
+ScanJobId = Annotated[str, Field(pattern=r"^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$", max_length=36)]
+ScanMode = Literal["QUICK", "FULL", "DEEP", "CUSTOM"]
+CachePolicy = Literal["STANDARD", "FRESH", "ADAPTIVE"]
+
+
+class ScanConfiguration(StrictModel):
+    applications: bool | None = None
+    split_apks: bool | None = None
+    storage_files: bool | None = None
+    network_indicators: bool | None = None
+    system_posture: bool | None = None
+    storage_limit: int = Field(default=600, ge=1, le=10000)
+    cache_max_age_ms: int = Field(default=86400000, ge=60000, le=604800000)
+    paths: list[Annotated[str, Field(min_length=1, max_length=512)]] | None = Field(default=None, max_length=8)
+
+    def for_mode(self, mode: str) -> dict:
+        data = self.model_dump(exclude_none=True)
+        selectors = {"applications", "split_apks", "storage_files", "network_indicators", "system_posture", "paths"}
+        if mode != "CUSTOM" and selectors & data.keys():
+            raise ValueError("Scope selection requires CUSTOM")
+        if mode == "CUSTOM":
+            if not data.get("applications", True) and data.get("split_apks", True):
+                raise ValueError("Split enumeration requires applications")
+            if not any(data.get(key, default) for key, default in (("applications", True), ("storage_files", False), ("network_indicators", True), ("system_posture", True))):
+                raise ValueError("Empty inspection scope")
+            if data.get("paths") and not data.get("storage_files", False):
+                raise ValueError("Custom paths require storage inspection")
+        return data
+
+
+class ScanJobResponse(StrictModel):
+    schema_version: Literal[1]
+    job: dict
+
+    @field_validator("job")
+    @classmethod
+    def validate_job(cls, value):
+        import re
+        if not re.fullmatch(r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}", str(value.get("scan_job_id", ""))):
+            raise ValueError("Invalid job identity")
+        if value.get("state") not in {"QUEUED", "INITIALIZING", "RUNNING", "PAUSING", "PAUSED", "RESUMING", "FINALIZING", "COMPLETED", "PARTIAL", "FAILED", "CANCELLED", "INTERRUPTED"}:
+            raise ValueError("Invalid scan state")
+        return value
+
+
+class ScanPageResponse(StrictModel):
+    schema_version: Literal[1]
+    items: list[dict] = Field(max_length=20)
+    next_offset: int | None = Field(ge=0)
+
+
+class AntivirusDiagnosticsResponse(StrictModel):
+    schema_version: Literal[1]
+    database_ready: bool
+    active_scan: dict | None
+    supported_scan_modes: list[ScanMode]
+    cache_policies: list[CachePolicy]
+    recovery_policy: str
+    cache_statistics: dict | None
+    coverage_available: bool

@@ -437,23 +437,11 @@ public class QuarantineVaultManager {
                     }
                 }
                 if (changed) {
-                    int remainingThreats = 0;
-                    int remainingSuspicious = 0;
-                    for (AntivirusEvidenceItem ev : last.evidenceList) {
-                        if (ev == null || ev.isQuarantined || ev.isWhitelisted || ev.isSystemApp
-                                || AntivirusEvidenceItem.SEVERITY_RESOLVED.equals(ev.severity)
-                                || AntivirusEvidenceItem.SEVERITY_CLEAN.equals(ev.severity)) {
-                            continue;
-                        }
-                        if (AntivirusEvidenceItem.SEVERITY_MALICIOUS.equals(ev.severity)) {
-                            remainingThreats++;
-                        } else if (AntivirusEvidenceItem.SEVERITY_SUSPICIOUS.equals(ev.severity)) {
-                            remainingSuspicious++;
-                        }
-                    }
+                    int[] counts = AntivirusScanEngine.outstanding(last.evidenceList);
+                    int remainingThreats = counts[0], remainingSuspicious = counts[1];
                     int newScore = 100 - (remainingThreats * 30) - (remainingSuspicious * 8);
                     if (remainingThreats == 0 && remainingSuspicious == 0) newScore = 100;
-                    else if (newScore < 10 && (remainingThreats > 0 || remainingSuspicious > 0)) newScore = 15;
+                    else if (newScore < 10 && (remainingThreats > 0 || remainingSuspicious > 0)) newScore = 10;
                     else if (newScore < 0) newScore = 0;
 
                     last.threatsDetected = remainingThreats;
@@ -461,21 +449,7 @@ public class QuarantineVaultManager {
                     last.securityScore = newScore;
                     com.kotsafe.security.services.AntivirusScanService.setLastResult(last);
 
-                    // Update latest report in ScanReportDbHelper if available
-                    try {
-                        ScanReportDbHelper db = ScanReportDbHelper.getInstance(mContext);
-                        List<ScanReportEntry> reports = db.getAllReports(1);
-                        if (reports != null && !reports.isEmpty()) {
-                            ScanReportEntry latestReport = reports.get(0);
-                            latestReport.securityScore = newScore;
-                            latestReport.threatsDetected = remainingThreats;
-                            latestReport.suspiciousDetected = remainingSuspicious;
-                            db.updateReport(latestReport);
-                        }
-                    } catch (Exception ex) {
-                        Log.w(TAG, "Failed updating latest ScanReport: " + ex.getMessage());
-                    }
-
+                    // Historical scan reports are snapshots. Remediation changes live state only.
                     // Broadcast intent so open activities refresh their score display
                     try {
                         Intent intent = new Intent("com.kotsafe.security.ACTION_THREAT_QUARANTINED");

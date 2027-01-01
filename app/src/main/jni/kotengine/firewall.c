@@ -6,10 +6,11 @@
 #include <pthread.h>
 
 #define INITIAL_BUCKETS 65536
+#define MAX_BUCKETS 2097152u
 
 typedef struct domain_node {
-    char *domain;
     struct domain_node *next;
+    char domain[];
 } domain_node_t;
 
 struct netcap_firewall {
@@ -31,6 +32,39 @@ static uint32_t hash_str(const char *str) {
         str++;
     }
     return h;
+}
+
+static uint32_t next_pow2_buckets(size_t needed) {
+    uint32_t cap = INITIAL_BUCKETS;
+    while (cap < MAX_BUCKETS && (size_t)cap < needed) {
+        cap <<= 1;
+    }
+    return cap;
+}
+
+/* Caller must hold fw->lock. */
+static void ensure_domain_capacity_locked(netcap_firewall_t *fw, size_t extra) {
+    size_t target = (size_t)fw->domain_count + extra;
+    size_t cur_cap = (size_t)fw->domain_bucket_mask + 1;
+    if (cur_cap >= MAX_BUCKETS || target * 4 <= cur_cap * 3) return;
+    uint32_t new_cap = next_pow2_buckets((target * 4) / 3 + 1);
+    if (new_cap <= cur_cap) return;
+    domain_node_t **new_buckets = calloc(new_cap, sizeof(domain_node_t *));
+    if (!new_buckets) return;
+    uint32_t new_mask = new_cap - 1;
+    for (uint32_t i = 0; i < cur_cap; i++) {
+        domain_node_t *node = fw->domain_buckets[i];
+        while (node) {
+            domain_node_t *next = node->next;
+            uint32_t b = hash_str(node->domain) & new_mask;
+            node->next = new_buckets[b];
+            new_buckets[b] = node;
+            node = next;
+        }
+    }
+    free(fw->domain_buckets);
+    fw->domain_buckets = new_buckets;
+    fw->domain_bucket_mask = new_mask;
 }
 
 static int uid_cmp(const void *a, const void *b) {
@@ -64,7 +98,6 @@ void netcap_firewall_destroy(netcap_firewall_t *fw) {
         domain_node_t *node = fw->domain_buckets[i];
         while (node) {
             domain_node_t *next = node->next;
-            free(node->domain);
             free(node);
             node = next;
         }
@@ -104,54 +137,65 @@ bool netcap_firewall_is_uid_blocked(const netcap_firewall_t *fw, int32_t uid) {
     return blocked;
 }
 
-static char *normalize_domain(const char *domain) {
-    if (!domain) return NULL;
+static size_t normalized_domain_len(const char *domain) {
+    if (!domain) return 0;
     size_t len = strlen(domain);
     while (len > 0 && domain[len - 1] == '.') len--;
-    if (len == 0) return NULL;
+    return len;
+}
 
-    char *norm = malloc(len + 1);
-    if (!norm) return NULL;
+static void write_lower_domain(char *dst, const char *src, size_t len) {
     for (size_t i = 0; i < len; i++) {
-        norm[i] = (char)tolower((unsigned char)domain[i]);
+        dst[i] = (char)tolower((unsigned char)src[i]);
     }
-    norm[len] = '\0';
-    return norm;
+    dst[len] = '\0';
+}
+
+static char *normalize_domain_into(const char *domain, char *stack_buf, size_t stack_cap, size_t *out_len) {
+    size_t len = normalized_domain_len(domain);
+    if (len == 0) return NULL;
+    char *dst = (len + 1 <= stack_cap) ? stack_buf : malloc(len + 1);
+    if (!dst) return NULL;
+    write_lower_domain(dst, domain, len);
+    if (out_len) *out_len = len;
+    return dst;
 }
 
 bool netcap_firewall_add_blocked_domain(netcap_firewall_t *fw, const char *domain) {
     if (!fw || !domain || domain[0] == '\0') return false;
 
-    char *norm = normalize_domain(domain);
+    char stack_buf[256];
+    size_t len = 0;
+    char *norm = normalize_domain_into(domain, stack_buf, sizeof(stack_buf), &len);
     if (!norm) return false;
 
     uint32_t h = hash_str(norm);
 
     pthread_mutex_lock(&fw->lock);
+    ensure_domain_capacity_locked(fw, 1);
     uint32_t b = h & fw->domain_bucket_mask;
 
     /* Check duplicate */
     domain_node_t *node = fw->domain_buckets[b];
     while (node) {
         if (strcmp(node->domain, norm) == 0) {
-            free(norm);
             pthread_mutex_unlock(&fw->lock);
+            if (norm != stack_buf) free(norm);
             return true;
         }
         node = node->next;
     }
 
-    domain_node_t *new_node = malloc(sizeof(*new_node));
+    domain_node_t *new_node = malloc(sizeof(*new_node) + len + 1);
     if (new_node) {
-        new_node->domain = norm;
+        memcpy(new_node->domain, norm, len + 1);
         new_node->next = fw->domain_buckets[b];
         fw->domain_buckets[b] = new_node;
         fw->domain_count++;
-    } else {
-        free(norm);
     }
 
     pthread_mutex_unlock(&fw->lock);
+    if (norm != stack_buf) free(norm);
     return new_node != NULL;
 }
 
@@ -159,12 +203,16 @@ bool netcap_firewall_add_blocked_domains_batch(netcap_firewall_t *fw, const char
     if (!fw || !domains) return false;
     if (count == 0) return true;
 
+    char stack_buf[256];
+
     pthread_mutex_lock(&fw->lock);
+    ensure_domain_capacity_locked(fw, count);
     for (size_t i = 0; i < count; i++) {
         const char *dom = domains[i];
         if (!dom || dom[0] == '\0') continue;
 
-        char *norm = normalize_domain(dom);
+        size_t len = 0;
+        char *norm = normalize_domain_into(dom, stack_buf, sizeof(stack_buf), &len);
         if (!norm) continue;
 
         uint32_t h = hash_str(norm);
@@ -181,20 +229,16 @@ bool netcap_firewall_add_blocked_domains_batch(netcap_firewall_t *fw, const char
             node = node->next;
         }
 
-        if (dup) {
-            free(norm);
-            continue;
+        if (!dup) {
+            domain_node_t *new_node = malloc(sizeof(*new_node) + len + 1);
+            if (new_node) {
+                memcpy(new_node->domain, norm, len + 1);
+                new_node->next = fw->domain_buckets[b];
+                fw->domain_buckets[b] = new_node;
+                fw->domain_count++;
+            }
         }
-
-        domain_node_t *new_node = malloc(sizeof(*new_node));
-        if (new_node) {
-            new_node->domain = norm;
-            new_node->next = fw->domain_buckets[b];
-            fw->domain_buckets[b] = new_node;
-            fw->domain_count++;
-        } else {
-            free(norm);
-        }
+        if (norm != stack_buf) free(norm);
     }
     pthread_mutex_unlock(&fw->lock);
     return true;
@@ -202,7 +246,8 @@ bool netcap_firewall_add_blocked_domains_batch(netcap_firewall_t *fw, const char
 
 void netcap_firewall_remove_blocked_domain(netcap_firewall_t *fw, const char *domain) {
     if (!fw || !domain) return;
-    char *norm = normalize_domain(domain);
+    char stack_buf[256];
+    char *norm = normalize_domain_into(domain, stack_buf, sizeof(stack_buf), NULL);
     if (!norm) return;
 
     uint32_t h = hash_str(norm);
@@ -216,7 +261,6 @@ void netcap_firewall_remove_blocked_domain(netcap_firewall_t *fw, const char *do
         if (strcmp(node->domain, norm) == 0) {
             if (prev) prev->next = node->next;
             else fw->domain_buckets[b] = node->next;
-            free(node->domain);
             free(node);
             fw->domain_count--;
             break;
@@ -226,7 +270,7 @@ void netcap_firewall_remove_blocked_domain(netcap_firewall_t *fw, const char *do
     }
 
     pthread_mutex_unlock(&fw->lock);
-    free(norm);
+    if (norm != stack_buf) free(norm);
 }
 
 void netcap_firewall_clear_blocked_domains(netcap_firewall_t *fw) {
@@ -237,7 +281,6 @@ void netcap_firewall_clear_blocked_domains(netcap_firewall_t *fw) {
         domain_node_t *node = fw->domain_buckets[i];
         while (node) {
             domain_node_t *next = node->next;
-            free(node->domain);
             free(node);
             node = next;
         }
@@ -251,7 +294,8 @@ void netcap_firewall_clear_blocked_domains(netcap_firewall_t *fw) {
 bool netcap_firewall_is_domain_blocked(const netcap_firewall_t *fw, const char *domain) {
     if (!fw || !domain || domain[0] == '\0') return false;
 
-    char *norm = normalize_domain(domain);
+    char stack_buf[256];
+    char *norm = normalize_domain_into(domain, stack_buf, sizeof(stack_buf), NULL);
     if (!norm) return false;
 
     bool blocked = false;
@@ -286,7 +330,7 @@ bool netcap_firewall_is_domain_blocked(const netcap_firewall_t *fw, const char *
     }
 
     pthread_mutex_unlock((pthread_mutex_t *)&fw->lock);
-    free(norm);
+    if (norm != stack_buf) free(norm);
     return blocked;
 }
 

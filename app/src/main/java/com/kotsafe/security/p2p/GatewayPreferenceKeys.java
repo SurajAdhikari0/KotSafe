@@ -59,6 +59,7 @@ public final class GatewayPreferenceKeys {
     // Host Safeguards
     public static final String HOST_PAUSE_ON_LOW_BATTERY = "personal_gateway_host_pause_on_low_battery";
     public static final String HOST_WIFI_ONLY = "personal_gateway_host_wifi_only";
+    public static final String HOST_ALLOW_SAME_ACCOUNT = "personal_gateway_host_allow_same_account";
 
     // P2P GPS Geo-Matching & Host GPS Sharing
     public static final String PREF_SHARE_HOST_GPS = "pref_p2p_share_host_gps";

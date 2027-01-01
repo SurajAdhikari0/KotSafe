@@ -79,7 +79,7 @@ public class OfflineFlowAnalyst {
                 score += 25;
                 techniques.add("T1027: Obfuscated/Encrypted Payloads");
                 narrative.append(String.format(Locale.ROOT,
-                        "Payload exhibits high Shannon entropy (%.2f / 8.00 bits/byte) on non-standard port %d, confirming dense cryptographic randomness typical of covert C2 or encrypted exfiltration. ", entropy, port));
+                        "Payload exhibits high Shannon entropy (%.2f / 8.00 bits/byte) on non-standard port %d, which may reflect encryption or compression. ", entropy, port));
             } else if (sent > 100_000 && sent > (rcvd * 5)) {
                 score += 15;
                 narrative.append(String.format(Locale.ROOT,
@@ -108,26 +108,7 @@ public class OfflineFlowAnalyst {
             }
         }
 
-        /* 5. Well-known trusted infrastructures */
-        boolean isBigTech = domain.endsWith(".google.com") || domain.endsWith(".googleapis.com") ||
-                domain.endsWith(".apple.com") || domain.endsWith(".cloudflare.com") ||
-                domain.endsWith(".microsoft.com") || domain.endsWith(".akamaitechnologies.com") ||
-                domain.endsWith(".github.com");
-
-        if (isBigTech && isStandardWeb && score <= 35) {
-            score = Math.max(5, score - 20);
-            return new FlowAssessment(
-                    score,
-                    "BENIGN",
-                    "Verified Enterprise Infrastructure",
-                    "This connection connects to authenticated major cloud infrastructure (" + domain + "). Telemetry patterns, TLS parameters, and certificate trust anchors match verified service profiles.",
-                    "Safe to allow. No security action needed.",
-                    techniques,
-                    entropy,
-                    ja4
-            );
-        }
-
+        // A destination suffix is not proof of ownership or a verified TLS certificate.
         /* Cap score */
         score = Math.min(100, Math.max(0, score));
 
@@ -136,9 +117,9 @@ public class OfflineFlowAnalyst {
         String action;
 
         if (score >= 70) {
-            verdict = "MALICIOUS";
+            verdict = "SUSPICIOUS";
             headline = "High-Risk Threat / Exfiltration Anomaly";
-            action = "Recommend 1-tap Firewall Block on this IP/Domain and isolate the offending application.";
+            action = "Check app identity, upload purpose and destination evidence before taking action.";
         } else if (score >= 40) {
             verdict = "SUSPICIOUS";
             headline = "Unverified Outbound Channel";
@@ -146,11 +127,11 @@ public class OfflineFlowAnalyst {
         } else {
             verdict = "TELEMETRY";
             headline = "Standard Background Telemetry";
-            action = "Standard application operation. Keep default firewall settings.";
+            action = "Continue monitoring. This observation alone cannot establish safety.";
         }
 
         if (narrative.length() == 0) {
-            narrative.append("Standard network handshake observed. Connection behavior conforms to normative baseline patterns.");
+            narrative.append("No additional signal in the available flow metadata. Payload contents are unknown.");
         }
 
         return new FlowAssessment(score, verdict, headline, narrative.toString(), action, techniques, entropy, ja4);

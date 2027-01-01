@@ -23,6 +23,6 @@
  */
 
 /**
- * KotSafe P2P Mesh, Quantum-Safe Handshake, and Personal Gateway Subsystem.
+ * KotSafe P2P Mesh, Hybrid TLS Relay, and Personal Gateway Subsystem.
  */
 package com.kotsafe.security.p2p;

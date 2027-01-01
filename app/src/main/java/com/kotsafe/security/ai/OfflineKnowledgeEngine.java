@@ -426,7 +426,7 @@ public class OfflineKnowledgeEngine {
             ScanReportEntry last = db.getLatestReport();
             if (last != null) {
                 sb.append("• **Last Scan**: ").append(last.scanMode).append(" Mode\n");
-                sb.append("• **Security Score**: ").append(last.securityScore).append("/100\n");
+                sb.append("• **Security Score**: ").append(com.kotsafe.security.model.AssessmentPolicy.scoreText(last)).append("\n");
                 sb.append("• **Threats Flagged**: ").append(last.threatsDetected).append(" threats, ")
                         .append(last.suspiciousDetected).append(" suspicious\n");
             } else {
@@ -1730,18 +1730,25 @@ public class OfflineKnowledgeEngine {
 
         List<AlertRecord> alerts = null;
         try {
-            alerts = AlertStore.getInstance(context).getAll();
+            AlertStore alertStore = AlertStore.getInstance(context);
+            if (alertStore.isHistoryReadable()) alerts = alertStore.getAll();
         } catch (Exception ignored) {}
 
         if (alerts == null || alerts.isEmpty()) {
-            sb.append("• **Zero Intrusion Alerts**: No malicious intrusions or anomalies currently recorded in the KotSafe Alert Vault.\n");
-            sb.append("• **Status**: All perimeter defenses and traffic filters report clean execution.\n\n");
+            sb.append(alerts == null ? "Alert history unavailable. Protection status unknown.\n\n"
+                    : "No alerts recorded. Check protection status and scan coverage separately.\n\n");
             sb.append("Tap below to run an on-demand Antivirus and YARA scan:\n\n");
             sb.append("[RULE_ACTION:START_SCAN:ANTIVIRUS]");
             return sb.toString();
         }
 
         AlertRecord alert = alerts.get(0);
+        if (com.kotsafe.security.model.SocReview.currentSeverity(context,alert) != alert.severity) {
+            return sb.append("**Reviewed TLS anomaly · Low priority**\n\n")
+                    .append("The original high alert recorded a fingerprint change only. Malware status is unknown. ")
+                    .append("Review app updates and destination reputation in TLS investigations. Existing firewall rules remain unchanged.")
+                    .toString();
+        }
         sb.append("• **Alert**: `").append(alert.title != null ? alert.title : "Security Anomaly").append("`\n");
         sb.append("• **Severity**: **").append(alert.severity).append("** • Type: `").append(alert.type).append("`\n");
         sb.append("• **Source Indicator**: `").append(alert.sourceApp != null ? alert.sourceApp : "Network Layer").append("`\n");

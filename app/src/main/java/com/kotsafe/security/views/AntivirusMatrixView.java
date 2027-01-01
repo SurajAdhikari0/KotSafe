@@ -46,6 +46,7 @@ import java.util.Random;
 public class AntivirusMatrixView extends View {
 
     public enum NodeStatus {
+        PROCESSING(0xFF58A6FF),
         SAFE(0xFF2EA44F),
         SUSPICIOUS(0xFFDB6D28),
         THREAT(0xFFF85149);

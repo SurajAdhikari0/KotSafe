@@ -80,7 +80,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="P2P ENCRYPTED MESH"
+                        android:text="P2P MESH"
                         android:textSize="10sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.06"
@@ -89,7 +89,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Zero-Knowledge Personal Gateway"
+                        android:text="Personal Gateway"
                         android:textSize="15sp"
                         android:textStyle="bold"
                         android:textColor="@color/cardWorkbenchText" />
@@ -98,7 +98,13 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Direct peer tunnel • No server interception"
+                        android:id="@+id/relay_protection_status"
+                        android:focusable="true"
+                        android:clickable="true"
+                        android:background="?attr/selectableItemBackground"
+                        android:minHeight="48dp"
+                        android:gravity="center_vertical"
+                        android:text="Configure paired relay protection"
                         android:textSize="11sp"
                         android:textColor="@color/cardWorkbenchSubtext" />
                 </LinearLayout>
@@ -461,6 +467,43 @@
                             android:layout_marginVertical="10dp"
                             android:background="@color/cardBorderSubtle" />
 
+                        <!-- Allow Same-Account Devices Switch (opt-in, default OFF) -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:layout_marginBottom="10dp"
+                            android:orientation="horizontal">
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Allow My Signed-In Devices"
+                                    android:textSize="13sp"
+                                    android:textStyle="bold"
+                                    android:textColor="@color/cardWorkbenchText" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:text="Let KotDesktop or other devices on your Google account connect without QR"
+                                    android:textSize="11sp"
+                                    android:textColor="@color/cardWorkbenchSubtext" />
+                            </LinearLayout>
+
+                            <androidx.appcompat.widget.SwitchCompat
+                                android:id="@+id/switch_host_allow_same_account"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content" />
+                        </LinearLayout>
+
                         <!-- Share Host GPS Switch -->
                         <!-- Host Share GPS Feature (Full Power only) -->
                         <LinearLayout
@@ -500,6 +543,89 @@
                                 android:layout_height="wrap_content" />
                         </LinearLayout>
 
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <!-- Option A: 1-Tap ChatGPT MCP Link Card for Exit Node -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/card_host_mcp_link"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    app:cardCornerRadius="14dp"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="1.2dp"
+                    app:cardBackgroundColor="@color/cardBackground"
+                    app:strokeColor="@color/cardBorderSubtle">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/chatgpt_host_card_title"
+                                android:textSize="14sp"
+                                android:textStyle="bold"
+                                android:textColor="@color/cardWorkbenchText" />
+
+                            <TextView
+                                android:id="@+id/tv_host_mcp_badge"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/chatgpt_host_badge_unlinked"
+                                android:textSize="11sp"
+                                android:textStyle="bold"
+                                android:textColor="#38BDF8" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/tv_host_mcp_summary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="@string/chatgpt_host_summary_unlinked"
+                            android:textSize="12sp"
+                            android:textColor="@color/cardWorkbenchSubtext" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_host_mcp_link"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_weight="1"
+                                android:layout_marginEnd="6dp"
+                                android:text="@string/chatgpt_host_btn_link"
+                                android:textAllCaps="false"
+                                android:textSize="12sp"
+                                app:cornerRadius="10dp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btn_host_mcp_manage"
+                                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="40dp"
+                                android:layout_marginStart="6dp"
+                                android:text="@string/chatgpt_host_btn_manage"
+                                android:textAllCaps="false"
+                                android:textSize="12sp"
+                                app:cornerRadius="10dp" />
+                        </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>

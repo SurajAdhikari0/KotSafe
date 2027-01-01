@@ -650,6 +650,10 @@ public class SecurityNotificationHub {
         } else if (result.suspiciousDetected > 0) {
             postThreatAlert("Scan found suspicious activity", "Latest device scan", "Scan Review", "SUSPICIOUS");
         } else {
+            if (!AssessmentPolicy.mayPublishCleanCompletion(result)) {
+                mNotificationManagerCompat.cancel(NOTIF_ID_SCAN_REPORT);
+                return;
+            }
             // No findings within the scanned scope is not a guarantee that the device is secure.
             String title = "Device scan complete: no threats found";
             String summary = String.format(java.util.Locale.US,

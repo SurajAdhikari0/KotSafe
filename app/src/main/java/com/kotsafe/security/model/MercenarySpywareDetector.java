@@ -47,10 +47,12 @@ public class MercenarySpywareDetector {
     private final Map<String, MicroBeaconTracker> mBeaconTrackers = new ConcurrentHashMap<>();
     /* Screen-off jitter-tolerant beacon tracking */
     private final Map<String, CovertBeaconTracker> mScreenOffBeaconTrackers = new ConcurrentHashMap<>();
-    /* In-memory JA4 baselines per package to catch sudden anomalous TLS/QUIC stack drift */
-    private final Map<String, Ja4Baseline> mJa4Baselines = new ConcurrentHashMap<>();
-    private final Map<String, Long> mDriftCooldowns = new ConcurrentHashMap<>();
-
+    private final java.util.concurrent.ThreadPoolExecutor historyWorker =
+            new java.util.concurrent.ThreadPoolExecutor(1,1,30,TimeUnit.SECONDS,
+                    new java.util.concurrent.ArrayBlockingQueue<>(128),
+                    r -> new Thread(r,"KotSafe-TLS-history"));
+    private final AdaptiveFingerprintEngine observations = new AdaptiveFingerprintEngine();
+    private final Map<String, Long> cooldowns = new java.util.LinkedHashMap<>();
     private static final long DRIFT_COOLDOWN_MS = 30 * 60 * 1000L;
 
     /* Known Citizen Lab / Amnesty International C2 indicators */
@@ -128,6 +130,7 @@ public class MercenarySpywareDetector {
 
     private MercenarySpywareDetector(Context context) {
         mContext = context;
+        historyWorker.allowCoreThreadTimeOut(true);
         startPeriodicAudits();
     }
 
@@ -160,16 +163,11 @@ public class MercenarySpywareDetector {
         if (ja4 != null && !ja4.trim().isEmpty()) {
             String normJa4 = ja4.trim().toLowerCase(Locale.ROOT);
             String family = DYNAMIC_MALICIOUS_JA4.getOrDefault(normJa4, KNOWN_MALICIOUS_JA4.get(normJa4));
-            if (family != null) {
-                dispatchAlert(new SpywareAlert(
-                        "MERCENARY_JA4_FINGERPRINT",
-                        appName,
-                        "TLS/QUIC stack matches known implant fingerprint (" + family + "): " + normJa4,
-                        10
-                ), dstTarget, (domain != null && !domain.isEmpty()) ? "DOMAIN" : "IP", pkg, true);
-                return;
+            try {
+                observeTls(uid, pkg, dstTarget, normJa4, entropy, family != null);
+            } catch (Exception unavailable) {
+                Log.w(TAG, "TLS context unavailable");
             }
-            evaluateJa4Drift(uid, pkg, appName, dstTarget, normJa4, entropy);
         }
 
         long now = SystemClock.elapsedRealtime();
@@ -208,30 +206,77 @@ public class MercenarySpywareDetector {
         }
     }
 
-    private void evaluateJa4Drift(int uid, String pkg, String appName, String dstTarget, String normJa4, float entropy) {
-        if (pkg == null || pkg.isEmpty() || pkg.equals(mContext.getPackageName())) return;
-        if (com.kotsafe.security.Utils.isEssentialOrBrowserApp(mContext, pkg)) return;
-
-        Ja4Baseline baseline = mJa4Baselines.computeIfAbsent(pkg, p -> loadJa4Baseline(p, appName));
-        boolean isNewStack = baseline.observe(normJa4);
-        if (!isNewStack) return;
-
-        // Only flag drift once baseline is established cleanly and stack looks suspicious (no SNI/ALPN or high entropy)
-        if (baseline.flowCount > 5 && baseline.initialJa4s.size() <= 3 && isSuspiciousJa4Stack(normJa4, entropy)) {
-            String cooldownKey = pkg + ":" + normJa4;
-            long now = SystemClock.elapsedRealtime();
-            Long last = mDriftCooldowns.get(cooldownKey);
-            if (last == null || (now - last) >= DRIFT_COOLDOWN_MS) {
-                mDriftCooldowns.put(cooldownKey, now);
-                dispatchAlert(new SpywareAlert(
-                        "JA4_TLS_STACK_DRIFT",
-                        appName,
-                        "Anomalous TLS/QUIC stack shift (" + normJa4 + ") contacting " + dstTarget,
-                        8
-                ), dstTarget, (dstTarget != null && dstTarget.contains(".") && !android.util.Patterns.IP_ADDRESS.matcher(dstTarget).matches()) ? "DOMAIN" : "IP", pkg, false);
+    private void observeTls(int uid, String pkg, String target, String ja4, float entropy,
+                            boolean feedHit) throws Exception {
+        if (!AdaptiveFingerprintEngine.valid(ja4)) return;
+        long now = SystemClock.elapsedRealtime();
+        String destination = target == null ? "" : target.toLowerCase(Locale.ROOT);
+        if (destination.length() > 253 || !destination.matches("[a-z0-9._:-]+")) destination = "";
+        String network = "unknown";
+        try {
+            android.net.ConnectivityManager cm = mContext.getSystemService(android.net.ConnectivityManager.class);
+            android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            if (caps != null) network = (caps.hasTransport(1) ? "wifi" : caps.hasTransport(0) ? "mobile" : "other")
+                    + (caps.hasTransport(4) ? "+vpn" : "");
+        } catch (RuntimeException ignored) {}
+        org.json.JSONObject app = AppIntegrityEngine.inspect(mContext, pkg);
+        if (app.optInt("uid", uid) != uid) { pkg = ""; app = new org.json.JSONObject(); }
+        String key = AppIntegrityEngine.digest(uid + "|" + pkg + "|" + app.optString("signers_sha256")
+                + "|" + app.optString("version") + "|" + app.optString("updated_ms")
+                + "|" + app.optString("installed_ms") + "|" + android.os.Build.VERSION.SDK_INT + "|" + network + "|" + destination + "|" + ja4.charAt(0));
+        boolean unusual = isSuspiciousJa4Stack(ja4, entropy);
+        String identity = AppIntegrityEngine.installation(pkg,app);
+        boolean scoped = identity != null && !destination.isEmpty() && !"unknown".equals(network);
+        if (!feedHit && !unusual && scoped) {
+            String source = pkg, transport = network, host = destination;
+            org.json.JSONObject metadata = app;
+            long wall = System.currentTimeMillis();
+            try {
+                historyWorker.execute(() -> {
+                    boolean changed;
+                    try {
+                        changed = FingerprintHistory.get(mContext).observe(identity,key,ja4,wall);
+                    } catch (Exception unavailable) {
+                        changed = observations.drift(key,ja4,SystemClock.elapsedRealtime(),false);
+                    }
+                    if (changed) reportTls(source,host,ja4,false,key,transport,metadata,true);
+                });
+                return;
+            } catch (java.util.concurrent.RejectedExecutionException busy) {
+                // Never stall forwarding or the existing high-priority detection paths.
             }
-        } else if (baseline.flowCount <= 5) {
-            persistJa4Baseline(pkg, appName, baseline);
+        }
+        if (!feedHit && !observations.drift(key,ja4,now,unusual)) return;
+        reportTls(pkg,destination,ja4,feedHit,key,network,app,scoped);
+    }
+
+    private void reportTls(String pkg,String destination,String ja4,boolean feedHit,String key,
+                           String network,org.json.JSONObject app,boolean scoped) {
+        long now = SystemClock.elapsedRealtime();
+        String rule = feedHit ? "MERCENARY_JA4_FINGERPRINT" : "JA4_TLS_STACK_DRIFT";
+        String id = AppIntegrityEngine.digest(key + "|" + rule + "|" + ja4);
+        synchronized (cooldowns) {
+            Long previous = cooldowns.get(id);
+            if (previous != null && now - previous < DRIFT_COOLDOWN_MS) return;
+            if (cooldowns.size() >= 1024) cooldowns.remove(cooldowns.keySet().iterator().next());
+            cooldowns.put(id, now);
+        }
+        String detail = "TLS v2 | " + ja4 + " | " + network + " | " + (scoped ? "bound" : "unverified") + " | "
+                + (scoped ? "identity=" + AppIntegrityEngine.binding(app) + " " : "")
+                + (feedHit ? "Feed match only. Suspicious." : "Stack variation. Verdict unknown.")
+                + " No independent confirmation. Check application updates and endpoint reputation.";
+        UnifiedIncidentTimeline.getInstance(mContext).record(new UnifiedIncidentTimeline.IncidentEvent.Builder()
+                .type(UnifiedIncidentTimeline.EventType.HEURISTIC_ANOMALY)
+                .severity(feedHit ? UnifiedIncidentTimeline.Severity.MEDIUM : UnifiedIncidentTimeline.Severity.LOW)
+                .sourceApp(pkg).target(destination).title(rule).detail(detail).risk(feedHit ? 40 : 10)
+                .correlationId(id));
+        // A mute affects notification delivery only. Retain evidence and fail open on review errors.
+        if (mListener != null) {
+            boolean muted = false;
+            if (scoped) try {
+                muted = com.kotsafe.security.ai.TlsInvestigation.isMuted(mContext, id);
+            } catch (RuntimeException ignored) {}
+            if (!muted) mListener.onSpywareDetected(new SpywareAlert(rule, pkg, detail, feedHit ? 4 : 1));
         }
     }
 
@@ -242,41 +287,11 @@ public class MercenarySpywareDetector {
         return (missingSni && noAlpn) || (noAlpn && entropy >= 7.5f);
     }
 
-    private Ja4Baseline loadJa4Baseline(String pkg, String appName) {
-        Ja4Baseline b = new Ja4Baseline();
-        try {
-            AppBaselineDb db = AppBaselineDb.getInstance(mContext);
-            AppBaselineDb.AppProfile prof = db.getProfile(pkg);
-            if (prof != null && !prof.knownJa4s.isEmpty()) {
-                b.initialJa4s.addAll(prof.knownJa4s);
-                b.flowCount = Math.max(prof.totalFlows, prof.knownJa4s.size());
-            }
-        } catch (Exception ignored) {}
-        return b;
-    }
-
-    private void persistJa4Baseline(String pkg, String appName, Ja4Baseline b) {
-        try {
-            AppBaselineDb db = AppBaselineDb.getInstance(mContext);
-            AppBaselineDb.AppProfile prof = db.getProfile(pkg);
-            if (prof == null) {
-                prof = new AppBaselineDb.AppProfile();
-                prof.packageName = pkg;
-                prof.appName = appName;
-                prof.firstSeen = System.currentTimeMillis();
-            }
-            prof.lastSeen = System.currentTimeMillis();
-            prof.totalFlows = Math.max(prof.totalFlows + 1, b.flowCount);
-            prof.knownJa4s.addAll(b.initialJa4s);
-            db.saveProfile(prof);
-        } catch (Exception ignored) {}
-    }
-
     private String getPrimaryPackage(int uid) {
         if (uid < 0) return "";
         try {
             String[] pkgs = mContext.getPackageManager().getPackagesForUid(uid);
-            if (pkgs != null && pkgs.length > 0 && pkgs[0] != null) return pkgs[0];
+            if (pkgs != null && pkgs.length == 1 && pkgs[0] != null) return pkgs[0];
         } catch (Exception ignored) {}
         return "";
     }
@@ -480,18 +495,4 @@ public class MercenarySpywareDetector {
         }
     }
 
-    private static class Ja4Baseline {
-        final Set<String> initialJa4s = ConcurrentHashMap.newKeySet();
-        int flowCount = 0;
-
-        synchronized boolean observe(String ja4) {
-            flowCount++;
-            if (initialJa4s.contains(ja4)) return false;
-            if (flowCount <= 5 && initialJa4s.size() < 4) {
-                initialJa4s.add(ja4);
-                return false;
-            }
-            return true;
-        }
-    }
 }

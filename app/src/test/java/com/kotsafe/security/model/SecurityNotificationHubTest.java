@@ -64,11 +64,17 @@ public class SecurityNotificationHubTest {
     }
     @Test public void suspiciousScanDoesNotPublishSecureCompletion() {
         AntivirusScanEngine.ScanResult scan = new AntivirusScanEngine.ScanResult();
+        scan.totalPackagesScanned = 1;
+        scan.coverage.get("base_apks").checked = 1;
         hub.postScanCompleteNotification(scan);
         assertNotNull(Shadows.shadowOf(manager).getNotification(SecurityNotificationHub.NOTIF_ID_SCAN_REPORT));
         scan.suspiciousDetected = 2;
         hub.postScanCompleteNotification(scan);
         assertEquals(SecurityNotificationHub.CHAN_REVIEW, summary().getChannelId());
+        assertNull(Shadows.shadowOf(manager).getNotification(SecurityNotificationHub.NOTIF_ID_SCAN_REPORT));
+    }
+    @Test public void zeroCoverageNeverPublishesCleanCompletion() {
+        hub.postScanCompleteNotification(new AntivirusScanEngine.ScanResult());
         assertNull(Shadows.shadowOf(manager).getNotification(SecurityNotificationHub.NOTIF_ID_SCAN_REPORT));
     }
     @Test public void escalatedOlderFindingBecomesVisibleInPreview() {

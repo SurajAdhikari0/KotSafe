@@ -73,6 +73,22 @@ public final class TunnelCipher {
         this.hmacKey = new SecretKeySpec(this.key, "HmacSHA256");
     }
 
+    HybridChannel channel(boolean host, String id, String mode, byte[] extra) throws Exception {
+        String binding = "KotSafe/relay/v1/" + mode + "/" + room + "/" + id;
+        if (!room.matches("[a-zA-Z0-9_-]{16,96}") || (extra == null && !"Hybrid".equals(mode)) ||
+                (extra != null && (!"Strict".equals(mode) || extra.length != 32)))
+            throw new GeneralSecurityException("Invalid relay mode or room");
+        if (extra == null) return new HybridChannel(host, key, binding);
+        byte[] auth = hkdfSha256(extra, key,
+                binding.getBytes(StandardCharsets.UTF_8), 32);
+        try { return new HybridChannel(host, auth, binding); }
+        finally { java.util.Arrays.fill(auth, (byte)0); }
+    }
+
+    public boolean samePairing(TunnelCipher other) {
+        return other != null && room.equals(other.room) && java.security.MessageDigest.isEqual(key, other.key);
+    }
+
     public String getRoom() {
         return room;
     }

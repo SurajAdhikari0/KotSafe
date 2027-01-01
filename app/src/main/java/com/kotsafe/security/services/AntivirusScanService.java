@@ -39,6 +39,8 @@ import com.kotsafe.security.model.AlertStore;
 import com.kotsafe.security.model.AntivirusEvidenceItem;
 import com.kotsafe.security.model.AntivirusScanEngine;
 import com.kotsafe.security.model.ScanModeConfig;
+import com.kotsafe.security.model.ScanJobRepository;
+import com.kotsafe.security.model.ScanExecution;
 import com.kotsafe.security.model.SecurityNotificationHub;
 
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -91,6 +93,7 @@ public class AntivirusScanService extends Service {
 
     private final IBinder mBinder = new LocalBinder();
     private ExecutorService mExecutor;
+    private final java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger();
     private NotificationManager mNotificationManager;
     private NotificationCompat.Builder mOngoingBuilder;
 
@@ -153,10 +156,20 @@ public class AntivirusScanService extends Service {
     }
 
     public static void startScan(Context context, ScanModeConfig.ScanMode mode, String requestId) {
+        if (mode == null) throw new IllegalArgumentException("Missing scan mode");
+        ScanJobRepository.Job job = new ScanJobRepository(context).create(requestId == null ? "LOCAL" : "MCP",
+                requestId, requestId, mode.name(), "{}", "STANDARD");
+        startJob(context, job.id);
+    }
+
+    public static void startJob(Context context, String jobId) {
+        ScanJobRepository.Job job = new ScanJobRepository(context).get(jobId);
+        if (ScanJobRepository.terminal(job.state)) return;
+        com.kotsafe.security.model.ScanDispatchWorker.enqueue(context, jobId);
         Intent intent = new Intent(context, AntivirusScanService.class);
-        intent.putExtra("remote_request_id", requestId);
+        intent.putExtra("scan_job_id", jobId);
         intent.setAction(ACTION_START_SCAN);
-        intent.putExtra(EXTRA_SCAN_MODE, mode != null ? mode.name() : ScanModeConfig.ScanMode.FULL.name());
+        intent.putExtra(EXTRA_SCAN_MODE, job.mode);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(intent);
         } else {
@@ -181,9 +194,17 @@ public class AntivirusScanService extends Service {
                 if (modeStr != null) {
                     try {
                         mode = ScanModeConfig.ScanMode.valueOf(modeStr);
-                    } catch (Exception ignored) {}
+                    } catch (IllegalArgumentException invalid) { stopSelf(startId); return START_NOT_STICKY; }
                 }
-                startBackgroundScan(mode, intent.getStringExtra("remote_request_id"));
+                ScanJobRepository repository = new ScanJobRepository(this);
+                String jobId = intent.getStringExtra("scan_job_id");
+                if (jobId == null) jobId = repository.create("LOCAL", null, null, mode.name(), "{}", "STANDARD").id;
+                startBackgroundScan(mode, jobId);
+            } else if (ACTION_STOP_SCAN.equals(intent.getAction())) {
+                ScanJobRepository repository = new ScanJobRepository(this);
+                String requested = intent.getStringExtra("scan_job_id");
+                ScanJobRepository.Job active = requested == null ? repository.active() : repository.get(requested);
+                if (active != null) repository.control(active.id, "CANCEL");
             } else if (ACTION_SIMULATE_ATTACK.equals(intent.getAction()) || ACTION_SIMULATE_ATTACK_LEGACY.equals(intent.getAction())) {
                 startSimulationAndScan();
             }
@@ -304,11 +325,8 @@ public class AntivirusScanService extends Service {
                     }
                 };
 
-                AntivirusScanEngine.ScanResult result = AntivirusScanEngine.runScan(
-                        getApplicationContext(),
-                        ScanModeConfig.ScanMode.DEEP,
-                        progressListener
-                );
+                ScanJobRepository.Job simulationJob = new ScanJobRepository(this).create("LOCAL", null, null, "DEEP", "{}", "STANDARD");
+                AntivirusScanEngine.ScanResult result = ScanExecution.run(getApplicationContext(), simulationJob.id, progressListener);
 
                 sLastResult = result;
                 sIsScanning = false;
@@ -360,14 +378,7 @@ public class AntivirusScanService extends Service {
     }
 
     private void startBackgroundScan(ScanModeConfig.ScanMode mode, String requestId) {
-        if (sIsScanning) {
-            Log.d(TAG, "Scan already in progress");
-            if (requestId != null) for (ScanServiceListener listener : sListeners) {
-                try { listener.onScanCompleted(requestId, null); } catch (Exception ignored) {}
-            }
-            return;
-        }
-
+        pending.incrementAndGet();
         sIsScanning = true;
         sCurrentMode = mode;
         sCurrentPhase = "Starting " + mode.name() + " Scan...";
@@ -411,26 +422,15 @@ public class AntivirusScanService extends Service {
             };
 
             AntivirusScanEngine.ScanResult result = null;
-            final long scanStartMs = android.os.SystemClock.elapsedRealtime();
             try {
-                result = AntivirusScanEngine.runScan(getApplicationContext(), mode, progressListener);
-            } catch (Exception e) {
-                Log.e(TAG, "Error during scan: " + e.getMessage());
+                result = ScanExecution.run(getApplicationContext(), requestId, progressListener);
+            } catch (RuntimeException failure) {
+                Log.e(TAG, "Scan failed; durable state and checkpoint retained");
             }
-
-            sIsScanning = false;
+            if (result == null && new ScanJobRepository(this).get(requestId).state == ScanJobRepository.State.QUEUED)
+                com.kotsafe.security.model.ScanDispatchWorker.enqueue(this, requestId);
             sLastResult = result;
-            if (result != null) {
-                try {
-                    long durationMs = Math.max(1L, android.os.SystemClock.elapsedRealtime() - scanStartMs);
-                    com.kotsafe.security.model.ScanReportEntry report =
-                            com.kotsafe.security.model.ScanReportEntry.fromScanResult(result, true, durationMs);
-                    com.kotsafe.security.model.ScanReportDbHelper
-                            .getInstance(getApplicationContext()).insertReport(report);
-                } catch (Exception e) {
-                    Log.w(TAG, "Failed to persist background scan report: " + e.getMessage());
-                }
-            }
+            sIsScanning = false;
             com.kotsafe.security.model.CloudSyncManager.getInstance(getApplicationContext())
                     .recordDashboardScanResult(result != null, result == null ? 0 : result.threatsDetected + result.suspiciousDetected);
 
@@ -473,11 +473,12 @@ public class AntivirusScanService extends Service {
             }
 
             // Notify completion
-            postCompletionNotification(result, mode);
+            if (result != null) postCompletionNotification(result, mode);
 
             for (ScanServiceListener l : sListeners) {
                 try { l.onScanCompleted(requestId, result); } catch (Exception ignored) {}
             }
+            if (pending.decrementAndGet() != 0) return;
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE);

@@ -28,7 +28,8 @@ public class ScanModeConfig {
     public enum ScanMode {
         QUICK,
         FULL,
-        DEEP
+        DEEP,
+        CUSTOM
     }
 
     public static class ScanScope {
@@ -106,6 +107,7 @@ public class ScanModeConfig {
             case QUICK: return "Quick Scan";
             case FULL:  return "Full Scan";
             case DEEP:  return "Deep Scan";
+            case CUSTOM: return "Custom Scan";
             default:    return "Scan";
         }
     }

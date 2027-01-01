@@ -38,6 +38,16 @@ kotengine_ja4_t kotengine_generate_ja4(bool is_quic,
                                        size_t num_extensions,
                                        const char *alpn);
 
+kotengine_ja4_t kotengine_generate_ja4_full(bool is_quic,
+                                       uint16_t tls_version,
+                                       bool has_sni,
+                                       const uint16_t *ciphers,
+                                       size_t num_ciphers,
+                                       const uint16_t *extensions,
+                                       size_t num_extensions,
+                                       const char *alpn,
+                                       const uint16_t *signatures, size_t count);
+
 #ifdef __cplusplus
 }
 #endif

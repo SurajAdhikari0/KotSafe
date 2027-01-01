@@ -28,7 +28,7 @@ import java.util.List;
 
 public class FileHashDbHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "file_hashes.db";
-    private static final int DATABASE_VERSION = 3;
+    private static final int DATABASE_VERSION = 4;
 
     public static final String TABLE_FILE_HASHES = "file_hashes";
     public static final String TABLE_FEATURE_VECTOR_STORE = "feature_vector_store";
@@ -103,8 +103,22 @@ public class FileHashDbHelper extends SQLiteOpenHelper {
         } catch (Exception ignored) {}
     }
 
+    private static void createContentCache(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS scan_content_identity(path TEXT PRIMARY KEY,identity TEXT NOT NULL,content_hash TEXT NOT NULL,revision TEXT NOT NULL,verified_at INTEGER NOT NULL,complete INTEGER NOT NULL)");
+    }
+    private static void executeMigration(SQLiteDatabase db, String sql) {
+        if (sql.startsWith("ALTER TABLE")) {
+            String[] words = sql.split(" ");
+            try (Cursor c = db.rawQuery("PRAGMA table_info(" + words[2] + ")", null)) {
+                while (c.moveToNext()) if (words[5].equals(c.getString(c.getColumnIndexOrThrow("name")))) return;
+            }
+        }
+        db.execSQL(sql);
+    }
+
     @Override
     public void onCreate(SQLiteDatabase db) {
+        createContentCache(db);
         String sql = "CREATE TABLE " + TABLE_FILE_HASHES + " (" +
                 COL_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, " +
                 COL_FILE_NAME + " TEXT, " +
@@ -166,27 +180,27 @@ public class FileHashDbHelper extends SQLiteOpenHelper {
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) {
-            try { db.execSQL("ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_SHA1 + " TEXT"); } catch (Exception ignored) {}
-            try { db.execSQL("ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_FILE_LAST_MODIFIED + " INTEGER DEFAULT 0"); } catch (Exception ignored) {}
-            try { db.execSQL("ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_SCAN_TYPE + " TEXT DEFAULT 'APP'"); } catch (Exception ignored) {}
-            try { db.execSQL("ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_MIME_TYPE + " TEXT"); } catch (Exception ignored) {}
-            try { db.execSQL("ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_FILE_CLASS + " TEXT DEFAULT 'UNKNOWN'"); } catch (Exception ignored) {}
-            try { db.execSQL("ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_SCAN_PRIORITY + " INTEGER DEFAULT 2"); } catch (Exception ignored) {}
-            try { db.execSQL("ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_SCAN_STATUS + " TEXT DEFAULT 'PENDING'"); } catch (Exception ignored) {}
-            try { db.execSQL("CREATE INDEX IF NOT EXISTS idx_file_modified ON " + TABLE_FILE_HASHES + " (" + COL_FILE_LAST_MODIFIED + ")"); } catch (Exception ignored) {}
-            try { db.execSQL("CREATE INDEX IF NOT EXISTS idx_file_class ON " + TABLE_FILE_HASHES + " (" + COL_FILE_CLASS + ")"); } catch (Exception ignored) {}
+            executeMigration(db, "ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_SHA1 + " TEXT");
+            executeMigration(db, "ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_FILE_LAST_MODIFIED + " INTEGER DEFAULT 0");
+            executeMigration(db, "ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_SCAN_TYPE + " TEXT DEFAULT 'APP'");
+            executeMigration(db, "ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_MIME_TYPE + " TEXT");
+            executeMigration(db, "ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_FILE_CLASS + " TEXT DEFAULT 'UNKNOWN'");
+            executeMigration(db, "ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_SCAN_PRIORITY + " INTEGER DEFAULT 2");
+            executeMigration(db, "ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_SCAN_STATUS + " TEXT DEFAULT 'PENDING'");
+            executeMigration(db, "CREATE INDEX IF NOT EXISTS idx_file_modified ON " + TABLE_FILE_HASHES + " (" + COL_FILE_LAST_MODIFIED + ")");
+            executeMigration(db, "CREATE INDEX IF NOT EXISTS idx_file_class ON " + TABLE_FILE_HASHES + " (" + COL_FILE_CLASS + ")");
         }
         if (oldVersion < 3) {
             // v3 migration with safe defaults (Plan v2 §2)
-            try { db.execSQL("ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_SCAN_TIER + " TEXT DEFAULT 'QUICK'"); } catch (Exception ignored) {}
-            try { db.execSQL("ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_CONFIDENCE_SCORE + " INTEGER DEFAULT 0"); } catch (Exception ignored) {}
-            try { db.execSQL("ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_SIGNATURE_DB_VERSION + " INTEGER DEFAULT 0"); } catch (Exception ignored) {}
-            try { db.execSQL("ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_MODEL_VERSION + " INTEGER DEFAULT 0"); } catch (Exception ignored) {}
-            try { db.execSQL("ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_CLOUD_CORRELATION_ID + " TEXT DEFAULT NULL"); } catch (Exception ignored) {}
-            try { db.execSQL("ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_CTIME + " INTEGER DEFAULT 0"); } catch (Exception ignored) {}
-            try { db.execSQL("CREATE INDEX IF NOT EXISTS idx_file_sigver ON " + TABLE_FILE_HASHES + " (" + COL_SIGNATURE_DB_VERSION + ")"); } catch (Exception ignored) {}
+            executeMigration(db, "ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_SCAN_TIER + " TEXT DEFAULT 'QUICK'");
+            executeMigration(db, "ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_CONFIDENCE_SCORE + " INTEGER DEFAULT 0");
+            executeMigration(db, "ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_SIGNATURE_DB_VERSION + " INTEGER DEFAULT 0");
+            executeMigration(db, "ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_MODEL_VERSION + " INTEGER DEFAULT 0");
+            executeMigration(db, "ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_CLOUD_CORRELATION_ID + " TEXT DEFAULT NULL");
+            executeMigration(db, "ALTER TABLE " + TABLE_FILE_HASHES + " ADD COLUMN " + COL_CTIME + " INTEGER DEFAULT 0");
+            executeMigration(db, "CREATE INDEX IF NOT EXISTS idx_file_sigver ON " + TABLE_FILE_HASHES + " (" + COL_SIGNATURE_DB_VERSION + ")");
 
-            try {
+            {
                 db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_FEATURE_VECTOR_STORE + " (" +
                         COL_FV_CONTENT_HASH + " TEXT PRIMARY KEY, " +
                         COL_FV_PERMISSION_BITMAP + " BLOB, " +
@@ -197,17 +211,18 @@ public class FileHashDbHelper extends SQLiteOpenHelper {
                         COL_FV_ASSET_TO_CODE_RATIO + " REAL, " +
                         COL_FV_EXTRACTED_AT + " INTEGER" +
                         ")");
-            } catch (Exception ignored) {}
+            }
 
-            try {
+            {
                 db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_VT_LOOKUP_QUEUE + " (" +
                         COL_VT_CONTENT_HASH + " TEXT PRIMARY KEY, " +
                         COL_VT_FILE_PATH + " TEXT, " +
                         COL_VT_ENQUEUED_AT + " INTEGER, " +
                         COL_VT_STATUS + " TEXT DEFAULT 'PENDING'" +
                         ")");
-            } catch (Exception ignored) {}
+            }
         }
+        if (oldVersion < 4) createContentCache(db);
     }
 
     // Batched transaction management (Plan v2 §6)

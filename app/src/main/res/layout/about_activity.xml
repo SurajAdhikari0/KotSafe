@@ -730,7 +730,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Proprietary C11 KotEngine, On-Device AI Threat Intelligence, Quantum-Safe P2P Mesh, and Advanced Forensics."
+                            android:text="Proprietary C11 KotEngine, On-Device AI Threat Intelligence, Optional Hybrid TLS for Paired Relay Streams, and Advanced Forensics."
                             android:textColor="@color/metricTextSecondary"
                             android:textSize="12sp"/>
                     </LinearLayout>

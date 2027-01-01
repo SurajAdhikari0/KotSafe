@@ -47,6 +47,7 @@ public class DailyDeepScanWorker extends Worker {
         Context context = getApplicationContext();
         Log.i(TAG, "Starting automatic daily background deep scan...");
 
+        String runId = null;
         try {
             SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
             boolean enabled = prefs.getBoolean(PREF_AUTO_DAILY_DEEP_SCAN, true);
@@ -55,20 +56,13 @@ public class DailyDeepScanWorker extends Worker {
                 return Result.success();
             }
 
+            ScanJobRepository repository = new ScanJobRepository(context);
+            ScanJobRepository.Job job = repository.create("SCHEDULED", null, getId().toString(), "DEEP", "{}", "STANDARD");
+            if (ScanJobRepository.terminal(job.state)) return Result.success();
             long startTime = System.currentTimeMillis();
-
-            // Run Deep Scan in background thread
-            AntivirusScanEngine.ScanResult result = AntivirusScanEngine.runScan(
-                    context,
-                    ScanModeConfig.ScanMode.DEEP,
-                    null
-            );
-
+            AntivirusScanEngine.ScanResult result = ScanExecution.run(context, job.id, null);
+            if (result == null) return repository.get(job.id).state == ScanJobRepository.State.CANCELLED ? Result.success() : Result.retry();
             long durationMs = System.currentTimeMillis() - startTime;
-
-            // 1. Save structured report to database
-            ScanReportEntry report = ScanReportEntry.fromScanResult(result, true, durationMs);
-            ScanReportDbHelper.getInstance(context).insertReport(report);
 
             // 2. Update last scan timestamp
             prefs.edit().putLong(PREF_LAST_AUTO_SCAN_TIME, System.currentTimeMillis()).apply();
@@ -81,6 +75,7 @@ public class DailyDeepScanWorker extends Worker {
 
             return Result.success();
         } catch (Exception e) {
+            ScanReportDbHelper.failedAttempt(context,runId);
             Log.e(TAG, "Daily deep scan failed: " + e.getMessage());
             return Result.retry();
         }

@@ -86,19 +86,48 @@ public final class ChatGptDeviceAgent {
         ACTIONS.put("get_soc_posture", Capability.STATUS);
         ACTIONS.put("find_my_device", Capability.STATUS);
         ACTIONS.put("get_traffic_summary", Capability.TRAFFIC);
+        ACTIONS.put("get_detection_engine_status", Capability.STATUS);
+        ACTIONS.put("get_incident_timeline", Capability.TRAFFIC);
+        ACTIONS.put("get_false_positive_statistics", Capability.TRAFFIC);
+        ACTIONS.put("investigate_security_finding", Capability.TRAFFIC);
+        ACTIONS.put("get_incident_evidence", Capability.TRAFFIC);
+        ACTIONS.put("get_application_integrity", Capability.TRAFFIC);
+        ACTIONS.put("get_tls_fingerprint_history", Capability.TRAFFIC);
+        ACTIONS.put("get_threat_confidence", Capability.TRAFFIC);
+        ACTIONS.put("reanalyze_security_finding", Capability.TRAFFIC);
+        ACTIONS.put("submit_false_positive_feedback", Capability.TRAFFIC);
         ACTIONS.put("get_network_incidents", Capability.TRAFFIC);
         ACTIONS.put("run_local_analysis", Capability.LOCAL_AI);
+        ACTIONS.put("get_shared_scan_report", Capability.REPORTS);
+        ACTIONS.put("get_protection_timeline", Capability.STATUS);
         ACTIONS.put("get_security_report", Capability.REPORTS);
         ACTIONS.put("get_diagnostics", Capability.DIAGNOSTICS);
         ACTIONS.put("list_exit_nodes", Capability.EXIT_NODES);
         ACTIONS.put("set_firewall_state", Capability.FIREWALL);
         ACTIONS.put("set_vpn_state", Capability.VPN);
+        ACTIONS.put("set_exit_node_state", Capability.EXIT_NODES);
         ACTIONS.put("start_scan", Capability.SCANS);
+        ACTIONS.put("get_scan_status", Capability.SCANS);
+        ACTIONS.put("control_scan", Capability.SCANS);
+        ACTIONS.put("list_scan_jobs", Capability.SCANS);
+        ACTIONS.put("get_scan_findings", Capability.REPORTS);
+        ACTIONS.put("get_scan_history", Capability.REPORTS);
+        ACTIONS.put("get_antivirus_diagnostics", Capability.DIAGNOSTICS);
         ACTIONS.put("probe_exit_nodes", Capability.EXIT_NODES);
         ACTIONS.put("recommend_exit_node", Capability.EXIT_NODES);
         ACTIONS.put("lookup_threat_indicator", Capability.THREAT_INTELLIGENCE);
         ACTIONS.put("contain_threat", Capability.FIREWALL);
     }
+
+    // Exact 16-action set accepted by the legacy 16-action MCP server (max_length=32).
+    // Used strictly as a narrower read/write subset fallback when /agent/poll returns HTTP 400 invalid_request.
+    static final List<String> LEGACY_POLL_ACTIONS = java.util.Collections.unmodifiableList(java.util.Arrays.asList(
+            "get_device_status", "get_soc_posture", "find_my_device", "get_traffic_summary",
+            "get_network_incidents", "run_local_analysis", "get_security_report", "get_diagnostics",
+            "list_exit_nodes", "set_firewall_state", "set_vpn_state", "start_scan",
+            "probe_exit_nodes", "recommend_exit_node", "lookup_threat_indicator", "contain_threat"
+    ));
+    private static final long FULL_SCHEMA_RETRY_INTERVAL_MS = 30L * 60L * 1000L;
 
     public enum LinkState {
         CONNECTED, RETRY, RECONNECT;
@@ -125,6 +154,96 @@ public final class ChatGptDeviceAgent {
     // Written only on the serial agent executor, including when the UI is paused.
     private static CheckIn latest;
     private static final AtomicBoolean enrolling = new AtomicBoolean();
+    private static final AtomicBoolean forceNextTick = new AtomicBoolean();
+    private static int consecutiveFailures = 0;
+    private static long nextAttemptAtMs = 0L;
+    private static volatile boolean legacyPollFallbackActive = false;
+    private static volatile long fullSchemaRetryAtMs = 0L;
+    private static volatile String lastErrorSummary = "";
+
+    private static final java.util.Set<String> SAFE_ERROR_CODES = new java.util.HashSet<>(
+            java.util.Arrays.asList("invalid_request", "access_denied", "rate_limited", "application_json_required"));
+
+    public static java.util.EnumSet<Capability> defaultExitNodeCapabilities() {
+        return java.util.EnumSet.of(Capability.STATUS, Capability.EXIT_NODES, Capability.DIAGNOSTICS);
+    }
+
+    static boolean shouldDeferPollForBackoff(boolean force, long nowMs, long retryAfterMs) {
+        return !force && nowMs < retryAfterMs;
+    }
+
+    static boolean isPollSchemaRejection(Throwable failure) {
+        return failure != null
+                && "Connector error (HTTP 400 invalid_request)".equals(failure.getMessage());
+    }
+
+    static boolean shouldUseLegacyPollActions(boolean forced, boolean fallbackActive,
+                                              long nowMs, long retryFullAtMs) {
+        return !forced && fallbackActive && nowMs < retryFullAtMs;
+    }
+
+    static List<String> selectPollActions(boolean useLegacySubset) {
+        return useLegacySubset ? LEGACY_POLL_ACTIONS : new java.util.ArrayList<>(ACTIONS.keySet());
+    }
+
+    static String redactErrorSummary(Throwable failure) {
+        if (failure == null) return "Unknown error";
+        String msg = failure.getMessage();
+        if (msg != null && !msg.isEmpty()) {
+            if (msg.startsWith("Connector error (HTTP ")
+                    || msg.startsWith("Connector rejected operation update: HTTP ")
+                    || "Unauthenticated".equals(msg)
+                    || "Missing identity token".equals(msg)
+                    || "Account changed".equals(msg)
+                    || "Connector not configured".equals(msg)
+                    || "Invalid device enrollment".equals(msg)
+                    || "Response too large".equals(msg)) {
+                return msg;
+            }
+        }
+        return failure.getClass().getSimpleName();
+    }
+
+    public static final class ConnectionDiagnostics {
+        public final String registrationStatus;
+        public final String authStatus;
+        public final long lastHeartbeatMs;
+        public final String lastError;
+        public final String serverUrl;
+        public final int consecutiveFailures;
+        public final long nextRetryInSeconds;
+
+        ConnectionDiagnostics(String registrationStatus, String authStatus, long lastHeartbeatMs,
+                              String lastError, String serverUrl, int consecutiveFailures, long nextRetryInSeconds) {
+            this.registrationStatus = registrationStatus;
+            this.authStatus = authStatus;
+            this.lastHeartbeatMs = lastHeartbeatMs;
+            this.lastError = lastError;
+            this.serverUrl = serverUrl;
+            this.consecutiveFailures = consecutiveFailures;
+            this.nextRetryInSeconds = nextRetryInSeconds;
+        }
+    }
+
+    public static int computeBackoffSeconds(int failures) {
+        if (failures <= 0) return 0;
+        int shift = Math.min(failures - 1, 6);
+        return Math.min(300, 5 * (1 << shift));
+    }
+
+    public static ConnectionDiagnostics getDiagnostics(Context context) {
+        ChatGptDeviceSession session = new ChatGptDeviceSession(context);
+        boolean paired = session.isPaired();
+        String enrolledId = session.enrolledId();
+        String regStatus = paired ? ("Paired (" + (enrolledId != null ? enrolledId : "active") + ")")
+                : (enrolledId != null ? ("Expired/Invalid (" + enrolledId + ")") : "Not paired");
+        String authStatus = KotSafeUserManager.isUserAuthenticated(context) ? "Signed in" : "Not signed in";
+        long lastHb = latest != null ? latest.lastSuccess : 0L;
+        long now = System.currentTimeMillis();
+        long nextRetry = nextAttemptAtMs > now ? ((nextAttemptAtMs - now + 999L) / 1000L) : 0L;
+        String server = ChatGptDeviceSession.isConfigured() ? BuildConfig.CHATGPT_CONNECTOR_URL : "Not configured";
+        return new ConnectionDiagnostics(regStatus, authStatus, lastHb, lastErrorSummary, server, consecutiveFailures, nextRetry);
+    }
 
     public static androidx.lifecycle.LiveData<CheckIn> checkIns() { return CHECK_INS; }
 
@@ -152,7 +271,7 @@ public final class ChatGptDeviceAgent {
 
     private static void schedule() {
         if (task == null || task.isCancelled()) {
-            task = EXECUTOR.scheduleWithFixedDelay(ChatGptDeviceAgent::tick, 0, 30, TimeUnit.SECONDS);
+            task = EXECUTOR.scheduleWithFixedDelay(() -> tick(false), 0, 30, TimeUnit.SECONDS);
         }
     }
 
@@ -177,17 +296,18 @@ public final class ChatGptDeviceAgent {
     }
 
     static boolean requiresLocalApproval(String action, ChatGptAccessSettings access) {
-        boolean gated = "set_firewall_state".equals(action)
-                || "set_vpn_state".equals(action)
-                || "start_scan".equals(action)
-                || "probe_exit_nodes".equals(action)
-                || "contain_threat".equals(action);
+        if ("submit_false_positive_feedback".equals(action) || "get_application_integrity".equals(action)
+                || "contain_threat".equals(action) || "set_firewall_state".equals(action)
+                || "set_vpn_state".equals(action) || "set_exit_node_state".equals(action)) return true;
+        boolean gated = "control_scan".equals(action) || "start_scan".equals(action) || "probe_exit_nodes".equals(action);
         if (!gated) return false;
         return access == null || !access.isAutoApproveWritesEnabled();
     }
 
     public static void refresh() {
-        if (ChatGptDeviceSession.isConfigured()) EXECUTOR.execute(ChatGptDeviceAgent::tick);
+        if (!ChatGptDeviceSession.isConfigured()) return;
+        forceNextTick.set(true);
+        EXECUTOR.execute(() -> tick(true));
     }
 
     public interface Completion { void done(boolean success); }
@@ -199,6 +319,7 @@ public final class ChatGptDeviceAgent {
         String uid = KotSafeUserManager.getUid(context);
         com.google.firebase.auth.FirebaseUser user = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
         if (uid == null || uid.isEmpty() || user == null || !KotSafeUserManager.isUserAuthenticated(context)) {
+            lastErrorSummary = "Unauthenticated";
             MAIN.post(onError);
             return;
         }
@@ -209,10 +330,14 @@ public final class ChatGptDeviceAgent {
                 if (firebaseToken == null || firebaseToken.isEmpty()) throw new IllegalStateException("Missing identity token");
                 action.run(uid, firebaseToken);
             } catch (Exception unavailable) {
-                /* Never log pairing code, handoff, token, or server body. */
+                /* Never log pairing code, handoff, token, or arbitrary server body. */
+                lastErrorSummary = redactErrorSummary(unavailable);
                 MAIN.post(onError);
             }
-        })).addOnFailureListener(failure -> MAIN.post(onError));
+        })).addOnFailureListener(failure -> {
+            lastErrorSummary = redactErrorSummary(failure);
+            MAIN.post(onError);
+        });
     }
 
     public static void enroll(Context context, String code, Completion completion) {
@@ -238,21 +363,40 @@ public final class ChatGptDeviceAgent {
         return new JSONObject().put("device_name", cleanName).put("capabilities", caps);
     }
 
-    private static void saveEnrollmentAndCapabilities(Context context, String uid, JSONObject result) throws Exception {
+    private static void saveEnrollmentAndCapabilities(Context context, String uid, JSONObject result,
+                                                      boolean preserveExistingChoices) throws Exception {
         if (!uid.equals(KotSafeUserManager.getUid(context))) throw new IllegalStateException("Account changed");
-        new ChatGptDeviceSession(context).save(result);
+        new ChatGptDeviceSession(context).save(result, !preserveExistingChoices);
         JSONArray granted = result.optJSONArray("granted_capabilities");
         if (granted != null) {
-            ChatGptAccessSettings access = new ChatGptAccessSettings(context);
+            java.util.Set<Capability> grantedSet = java.util.EnumSet.noneOf(Capability.class);
             for (int i = 0; i < granted.length(); i++) {
                 Capability cap = Capability.fromKey(granted.optString(i, ""));
-                if (cap != null) access.setSelected(cap, true);
+                if (cap != null) grantedSet.add(cap);
+            }
+            ChatGptAccessSettings access = new ChatGptAccessSettings(context);
+            for (Capability cap : Capability.values()) {
+                boolean enabled = grantedSet.contains(cap);
+                if (enabled || preserveExistingChoices) {
+                    access.setSelected(cap, enabled);
+                }
             }
         }
+        consecutiveFailures = 0;
+        nextAttemptAtMs = 0L;
+        legacyPollFallbackActive = false;
+        fullSchemaRetryAtMs = 0L;
+        lastErrorSummary = "";
     }
 
     public static void selfEnroll(Context context, String deviceName,
                                   java.util.Collection<Capability> capabilities, Completion completion) {
+        selfEnroll(context, deviceName, capabilities, false, completion);
+    }
+
+    public static void selfEnroll(Context context, String deviceName,
+                                  java.util.Collection<Capability> capabilities,
+                                  boolean preserveExistingChoices, Completion completion) {
         if (!enrolling.compareAndSet(false, true)) {
             MAIN.post(() -> completion.done(false));
             return;
@@ -264,7 +408,7 @@ public final class ChatGptDeviceAgent {
         runWithFirebaseToken(context, (uid, firebaseToken) -> {
             JSONObject body = buildDeviceRequest(deviceName, capabilities);
             JSONObject result = post("/agent/self-enroll", body, firebaseToken);
-            saveEnrollmentAndCapabilities(context, uid, result);
+            saveEnrollmentAndCapabilities(context, uid, result, preserveExistingChoices);
             MAIN.post(() -> finished.done(true));
         }, () -> finished.done(false));
     }
@@ -286,7 +430,7 @@ public final class ChatGptDeviceAgent {
         runWithFirebaseToken(context, (uid, firebaseToken) -> {
             if (handoff == null || !handoff.matches("[A-Za-z0-9_-]{43}")) throw new IllegalStateException("Invalid handoff");
             JSONObject result = post("/agent/complete-handoff", new JSONObject().put("handoff", handoff), firebaseToken);
-            saveEnrollmentAndCapabilities(context, uid, result);
+            saveEnrollmentAndCapabilities(context, uid, result, false);
             MAIN.post(() -> completion.done(true));
         }, () -> completion.done(false));
     }
@@ -296,6 +440,8 @@ public final class ChatGptDeviceAgent {
         JSONObject stored;
         try { stored = session.read(); } catch (Exception failure) { stored = null; }
         session.clear(); // Local denial is immediate, including when the server is unavailable.
+        legacyPollFallbackActive = false;
+        fullSchemaRetryAtMs = 0L;
         context.stopService(new android.content.Intent(context, ChatGptAgentService.class));
         final JSONObject credentials = stored;
         EXECUTOR.execute(() -> {
@@ -323,7 +469,16 @@ public final class ChatGptDeviceAgent {
                     && (response.code() == 400 || response.code() == 403)) {
                 throw new PermanentConnectorRejection("Connector rejected operation update: HTTP " + response.code());
             }
-            if (!response.isSuccessful() || response.body() == null) throw new IllegalStateException("Connector unavailable");
+            if (!response.isSuccessful() || response.body() == null) {
+                String safeCode = "";
+                try {
+                    if (response.body() != null) {
+                        String raw = new JSONObject(response.peekBody(1024).string()).optString("error", "");
+                        if (SAFE_ERROR_CODES.contains(raw)) safeCode = " " + raw;
+                    }
+                } catch (Exception ignored) {}
+                throw new IllegalStateException("Connector error (HTTP " + response.code() + safeCode + ")");
+            }
             okio.BufferedSource source = response.body().source();
             source.request(32769);
             if (source.buffer().size() > 32768) throw new IllegalStateException("Response too large");
@@ -415,7 +570,8 @@ public final class ChatGptDeviceAgent {
         }
     }
 
-    private static void tick() {
+    private static void tick(boolean force) {
+        boolean forced = force || forceNextTick.getAndSet(false);
         Activity activity = foreground.get();
         Context context = background;
         if (context == null && activity != null && !activity.isFinishing()) context = activity.getApplicationContext();
@@ -442,12 +598,44 @@ public final class ChatGptDeviceAgent {
             recoverAndSyncPending(opStore, deviceId, access, deviceToken);
 
             JSONObject poll;
+            long nowMs = System.currentTimeMillis();
+            if (shouldDeferPollForBackoff(forced, nowMs, nextAttemptAtMs)) {
+                return;
+            }
+            if (forced) {
+                forceNextTick.set(false);
+            }
+            boolean useLegacyActions = shouldUseLegacyPollActions(
+                    forced, legacyPollFallbackActive, nowMs, fullSchemaRetryAtMs);
             try {
-                poll = post("/agent/poll", new JSONObject().put("permissions", permissions)
-                        .put("supported_actions", new JSONArray(ACTIONS.keySet())), deviceToken);
+                try {
+                    poll = post("/agent/poll", new JSONObject().put("permissions", permissions)
+                            .put("supported_actions", new JSONArray(selectPollActions(useLegacyActions))), deviceToken);
+                    if (!useLegacyActions) {
+                        legacyPollFallbackActive = false;
+                        fullSchemaRetryAtMs = 0L;
+                    }
+                } catch (Exception firstFailure) {
+                    if (useLegacyActions || !isPollSchemaRejection(firstFailure)) {
+                        throw firstFailure;
+                    }
+                    poll = post("/agent/poll", new JSONObject().put("permissions", permissions)
+                            .put("supported_actions", new JSONArray(LEGACY_POLL_ACTIONS)), deviceToken);
+                    legacyPollFallbackActive = true;
+                    fullSchemaRetryAtMs = System.currentTimeMillis() + FULL_SCHEMA_RETRY_INTERVAL_MS;
+                }
                 if (!poll.has("command")) throw new java.io.IOException("Invalid check-in");
+                consecutiveFailures = 0;
+                nextAttemptAtMs = 0L;
+                lastErrorSummary = "";
             } catch (Exception unavailable) {
-                recordCheckIn(deviceId, LinkState.afterFailure(unavailable));
+                consecutiveFailures++;
+                int backoffSec = computeBackoffSeconds(consecutiveFailures);
+                nextAttemptAtMs = System.currentTimeMillis() + backoffSec * 1000L;
+                lastErrorSummary = redactErrorSummary(unavailable);
+                LinkState failState = LinkState.afterFailure(unavailable);
+                recordCheckIn(deviceId, failState);
+                // Do not silently re-enroll revoked devices; require explicit user action to renew.
                 return;
             }
             recordCheckIn(deviceId, LinkState.CONNECTED);
@@ -546,7 +734,7 @@ public final class ChatGptDeviceAgent {
                     try {
                         ChatGptFirewallController.StageCallback stageCallback = (stage, stageDiag) ->
                                 reportProgress(opStore, id, stage, null, stageDiag, deviceToken);
-                        result = execute(context, action, args, id, deadline, access, stageCallback);
+                        result = execute(context, action, args, id, requestId, deadline, access, stageCallback);
                         state = "SUCCEEDED";
                         diagMsg = result.optString("verification", "Operation completed");
                     } catch (ChatGptFirewallController.CommandFailureException knownFailure) {
@@ -600,14 +788,33 @@ public final class ChatGptDeviceAgent {
         if ("probe_exit_nodes".equals(action)) {
             return "Test the active exit through speed.cloudflare.com: up to 64 KiB download and 64 KiB upload payload plus protocol overhead. May use mobile data. No route switching.";
         }
-        if ("start_scan".equals(action)) {
-            return "Start a quick antivirus scan";
+        if ("control_scan".equals(action)) return "Apply " + args.getString("command") + " to scan " + args.getString("scan_job_id");
+        if ("start_scan".equals(action)) return "Start " + args.optString("scan_mode", "QUICK") + " antivirus scan";
+        if ("submit_false_positive_feedback".equals(action) || "get_application_integrity".equals(action)) {
+            String ref = args.getString("incident_id");
+            if (!ref.matches("[0-9a-f]{64}")) throw new IllegalArgumentException();
+            return ("get_application_integrity".equals(action) ?
+                    "Share installed app signer, installer and sensitive permission metadata for " :
+                    "Mark as suspected false positive without suppressing ") + ref;
         }
         if ("contain_threat".equals(action)) {
             return "Contain " + args.optString("target_type", "target") + ": " + args.optString("target", "");
         }
         if ("set_firewall_state".equals(action)) {
             return "Set firewall enabled = " + args.getBoolean("enabled");
+        }
+        if ("set_exit_node_state".equals(action)) {
+            java.util.List<String> changes = new java.util.ArrayList<>();
+            if (args.has("enabled") && !args.isNull("enabled")) {
+                changes.add("Host internet sharing = " + args.getBoolean("enabled"));
+            }
+            if (args.has("share_gps") && !args.isNull("share_gps")) {
+                changes.add("Share host GPS location = " + args.getBoolean("share_gps"));
+            }
+            if (args.has("local_network_full") && !args.isNull("local_network_full")) {
+                changes.add("Full local network (LAN) access = " + args.getBoolean("local_network_full"));
+            }
+            return "Update Exit Node: " + android.text.TextUtils.join("; ", changes);
         }
         return "Set VPN capture enabled = " + args.getBoolean("enabled");
     }
@@ -724,7 +931,7 @@ public final class ChatGptDeviceAgent {
         }
     }
 
-    private static JSONObject execute(Context context, String action, JSONObject args, String id,
+    private static JSONObject execute(Context context, String action, JSONObject args, String id, String requestId,
                                       long deadline, ChatGptAccessSettings access,
                                       ChatGptFirewallController.StageCallback stageCallback) throws Exception {
         JSONObject result = new JSONObject().put("observed_at", System.currentTimeMillis() / 1000L)
@@ -752,10 +959,33 @@ public final class ChatGptDeviceAgent {
                 return ChatGptSocBridge.getSocPosture(context);
             case "find_my_device":
                 return new JSONObject(com.kotsafe.security.model.FindMyDeviceHelper.buildStatusPayload(context));
+            case "get_detection_engine_status":
+            case "get_incident_timeline":
+            case "get_false_positive_statistics":
+            case "investigate_security_finding":
+            case "get_incident_evidence":
+            case "get_application_integrity":
+            case "get_tls_fingerprint_history":
+            case "get_threat_confidence":
+            case "reanalyze_security_finding":
+            case "submit_false_positive_feedback":
+                return TlsInvestigation.run(context, action, args);
             case "get_network_incidents":
                 return ChatGptSocBridge.getNetworkIncidents(context);
+            case "get_shared_scan_report":
+                return ScanReportHandoff.resolve(context, args.getString("report_ref"));
+            case "get_protection_timeline":
+                return result.put("history_enabled", ProtectionTimeline.enabled(context))
+                        .put("observations", ProtectionTimeline.read(context));
+            case "get_scan_status":
+            case "control_scan":
+            case "list_scan_jobs":
+            case "get_scan_findings":
+            case "get_scan_history":
+            case "get_antivirus_diagnostics":
+                return ScanToolBridge.run(context, action, args);
             case "get_security_report":
-                return ChatGptSocBridge.getSecurityReport(context);
+                return ChatGptSocBridge.getSecurityReport(context, args.optString("scan_job_id", null));
             case "lookup_threat_indicator":
                 return ChatGptSocBridge.lookupThreatIndicator(context, args.getString("indicator"));
             case "contain_threat":
@@ -810,41 +1040,39 @@ public final class ChatGptDeviceAgent {
             case "set_vpn_state":
                 return ChatGptFirewallController.setVpnState(
                         context, args.getBoolean("enabled"), deadline, stageCallback);
+            case "set_exit_node_state":
+                return ChatGptExitNodeController.setExitNodeState(
+                        context, args, deadline, stageCallback);
             case "start_scan":
-                CountDownLatch completed = new CountDownLatch(1);
-                AtomicReference<AntivirusScanEngine.ScanResult> scanResultRef = new AtomicReference<>();
-                AntivirusScanService.ScanServiceListener listener = new AntivirusScanService.ScanServiceListener() {
-                    public void onPhaseChanged(String phase, int progress) {}
-                    public void onFileProgress(String file, int current, int total) {}
-                    public void onScanCompleted(AntivirusScanEngine.ScanResult scan) {}
-                    public void onScanCompleted(String request, AntivirusScanEngine.ScanResult scan) {
-                        if (id.equals(request)) {
-                            scanResultRef.set(scan);
-                            completed.countDown();
-                        }
-                    }
-                };
-                AntivirusScanService.registerListener(listener);
+                String reqMode = args != null ? args.optString("scan_mode", "QUICK").toUpperCase(java.util.Locale.US) : "QUICK";
+                ScanModeConfig.ScanMode scanMode;
                 try {
-                    AntivirusScanService.startScan(context, ScanModeConfig.ScanMode.QUICK, id);
-                    if (!completed.await(Math.max(0, Math.min(60, deadline - System.currentTimeMillis() / 1000L)), TimeUnit.SECONDS)
-                            || scanResultRef.get() == null) {
-                        throw new ChatGptFirewallController.CommandFailureException(
-                                "FAILED", "SCAN_TIMEOUT", "Antivirus scan did not confirm completion before deadline");
-                    }
-                    stageCallback.onStage("VERIFYING", "Verifying persisted scan report");
-                    ScanReportEntry latestReport = ScanReportDbHelper.getInstance(context).getLatestReport();
-                    result.put("scan_completed", true)
-                            .put("threats_detected", scanResultRef.get().threatsDetected)
-                            .put("suspicious_detected", scanResultRef.get().suspiciousDetected)
-                            .put("security_score", scanResultRef.get().securityScore);
-                    if (latestReport != null) {
-                        result.put("report_timestamp_ms", latestReport.timestamp)
-                                .put("scan_mode", latestReport.scanMode)
-                                .put("packages_scanned", latestReport.packagesScanned);
-                    }
-                    return result;
-                } finally { AntivirusScanService.unregisterListener(listener); }
+                    scanMode = ScanModeConfig.ScanMode.valueOf(reqMode);
+                } catch (IllegalArgumentException invalid) {
+                    throw new ChatGptFirewallController.CommandFailureException(
+                            "FAILED", "UNSUPPORTED_SCAN_MODE", "Unsupported scan mode: " + reqMode);
+                }
+                com.kotsafe.security.model.ScanJobRepository repository = new com.kotsafe.security.model.ScanJobRepository(context);
+                String scanConfiguration = args.optJSONObject("scan_configuration") == null ? "{}" : args.getJSONObject("scan_configuration").toString();
+                String cachePolicy = args.optString("cache_policy", "STANDARD");
+                JSONObject pairedSession = new ChatGptDeviceSession(context).read();
+                if(pairedSession == null) throw new IllegalStateException("Device session unavailable");
+                com.kotsafe.security.model.ScanJobRepository.Job scanJob = repository.create("MCP", id, requestId,
+                        scanMode.name(), scanConfiguration, cachePolicy, pairedSession.getString("device_id"));
+                String scanJobId = scanJob.id;
+                try { AntivirusScanService.startJob(context, scanJobId); }
+                catch (RuntimeException restricted) {
+                    repository.transition(scanJobId, com.kotsafe.security.model.ScanJobRepository.State.INTERRUPTED,
+                            "Android could not start foreground execution; resume when permitted");
+                }
+                result.put("accepted", true)
+                        .put("scan_job_id", scanJobId)
+                        .put("origin_operation_id", id)
+                        .put("scan_status", repository.get(scanJobId).state.name())
+                        .put("acceptance_only", true)
+                        .put("scan_mode", scanMode.name())
+                        .put("report_available", false);
+                return result;
             default:
                 throw new ChatGptFirewallController.CommandFailureException(
                         "FAILED", "ACTION_UNSUPPORTED", "Unsupported action");

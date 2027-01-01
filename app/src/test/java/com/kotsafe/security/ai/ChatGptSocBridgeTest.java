@@ -60,6 +60,31 @@ public class ChatGptSocBridgeTest {
         ChatGptAccessSettings settings = new ChatGptAccessSettings(context);
         assertTrue(ChatGptDeviceAgent.requiresLocalApproval("contain_threat", settings));
         settings.setAutoApproveWritesEnabled(true);
-        assertFalse(ChatGptDeviceAgent.requiresLocalApproval("contain_threat", settings));
+        assertTrue(ChatGptDeviceAgent.requiresLocalApproval("contain_threat", settings));
+    }
+
+    @Test public void mcpUsesTheSamePriorityAsDeviceReview() throws Exception {
+        com.kotsafe.security.model.AlertRecord alert = new com.kotsafe.security.model.AlertRecord(
+                "projection", 123, com.kotsafe.security.model.AlertRecord.Severity.HIGH,
+                com.kotsafe.security.model.AlertRecord.AlertType.MALWARE,
+                "⚠️ JA4 TLS STACK DRIFT",
+                "Anomalous TLS/QUIC stack shift (t13d1516h2_8daaf6152771_e5627efa2ab1) contacting example.org Target: example.org. Pending user confirmation.",
+                "com.linkedin.android");
+        assertEquals("HIGH",ChatGptSocBridge.projectAlert(context,alert).getString("severity"));
+        java.lang.reflect.Field store = com.kotsafe.security.model.AlertStore.class.getDeclaredField("sInstance");
+        store.setAccessible(true);
+        Object previous = store.get(null);
+        try {
+            store.set(null,null);
+            context.getSharedPreferences("kotsafe_alerts",0).edit().putString("alerts_json",
+                    new org.json.JSONArray().put(alert.toJson()).toString()).commit();
+            assertEquals(1,com.kotsafe.security.model.SocReview.reassess(context));
+            JSONObject projected = ChatGptSocBridge.projectAlert(context,alert);
+            assertEquals("HIGH",projected.getString("original_severity"));
+            assertEquals("LOW",projected.getString("severity"));
+            assertEquals(0,ChatGptSocBridge.getSocPosture(context).getInt("unresolved_high"));
+        } finally {
+            store.set(null,previous);
+        }
     }
 }

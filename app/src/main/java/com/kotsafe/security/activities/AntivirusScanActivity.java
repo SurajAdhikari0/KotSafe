@@ -567,23 +567,24 @@ public class AntivirusScanActivity extends BaseActivity {
     }
 
     private void stopScan() {
-        mIsScanning = false;
-        if (mMatrixCanvasView != null) {
-            mMatrixCanvasView.setScanning(false);
-            mMatrixCanvasView.setScanStatus("STOPPED", ContextCompat.getColor(this, R.color.colorTabText));
+        try {
+            com.kotsafe.security.model.ScanJobRepository repository = new com.kotsafe.security.model.ScanJobRepository(this);
+            com.kotsafe.security.model.ScanJobRepository.Job job=repository.active();
+            if(job==null)return;
+            repository.control(job.id,"CANCEL");
+            if(mTvShieldSubtitle!=null)mTvShieldSubtitle.setText("Cancellation requested — waiting for a safe checkpoint");
+            addCyberLog("//","Cancellation requested for " + job.id,0xFFDB6D28);
+        } catch(RuntimeException unavailable) {
+            Toast.makeText(this,"Scan control unavailable in its current state",Toast.LENGTH_SHORT).show();
         }
-        if (mTvCurrentFile != null) mTvCurrentFile.setText("—");
-        if (mTvShieldSubtitle != null) {
-            mTvShieldSubtitle.setText("Scan stopped by user");
-            mTvShieldSubtitle.setTextColor(ContextCompat.getColor(this, R.color.colorTabText));
-        }
-
-        if (mBtnActionScan != null) {
-            mBtnActionScan.setText("Start Scan");
-            mBtnActionScan.setBackgroundTintList(ColorStateList.valueOf(0xFF58A6FF));
-        }
-        addCyberLog("//", "Scan stopped by user", 0xFFDB6D28);
     }
+
+    private final Runnable mJobRefresh = new Runnable() {
+        @Override public void run() {
+            if(isFinishing()||isDestroyed())return;
+            syncScanServiceState();mMainHandler.postDelayed(this,1000);
+        }
+    };
 
     private void addCyberLog(String tag, String text, int color) {
         mCyberLogLineCount++;
@@ -634,7 +635,7 @@ public class AntivirusScanActivity extends BaseActivity {
                     mMatrixCanvasView.setScanStatus("SCANNING", 0xFF58A6FF);
                 }
                 if (mTvShieldSubtitle != null) {
-                    mTvShieldSubtitle.setText(phaseName + " (" + progressPercent + "%)");
+                    mTvShieldSubtitle.setText(phaseName + " (stage indicator " + progressPercent + "%)");
                 }
 
                 int tagColor = 0xFF58A6FF;
@@ -667,22 +668,22 @@ public class AntivirusScanActivity extends BaseActivity {
                 mIpsCount++;
                 tag = "[NET]";
                 accentColor = 0xFF39D3BB;
-                actionSuffix = " — inspected";
+                actionSuffix = " — processing";
             } else if (lower.startsWith("http") || lower.contains(".com") || lower.contains(".org") || lower.contains(".net") || lower.contains(".xyz")) {
                 mUrlsCount++;
                 tag = "[URL]";
                 accentColor = 0xFFBC8CFF;
-                actionSuffix = " — verified";
+                actionSuffix = " — processing";
             } else if (lower.endsWith(".apk") || lower.startsWith("com.") || lower.startsWith("org.") || lower.startsWith("android.")) {
                 mAppsCount++;
                 tag = "[APK]";
                 accentColor = 0xFF58A6FF;
-                actionSuffix = " — clean";
+                actionSuffix = " — processing";
             } else {
                 mFilesCount++;
                 tag = "[FILE]";
                 accentColor = 0xFFF0B429;
-                actionSuffix = " — SHA-256 ok";
+                actionSuffix = " — processing";
             }
 
             mScannedCount = current;
@@ -717,11 +718,11 @@ public class AntivirusScanActivity extends BaseActivity {
                 if (mTvCurrentFile != null) mTvCurrentFile.setText(shortName);
 
                 if (mTvMetricCountScanned != null) mTvMetricCountScanned.setText(String.valueOf(capturedScanned));
-                if (mTvMetricCountSafe != null) mTvMetricCountSafe.setText(String.valueOf(capturedSafe));
-                if (mTvMetricApps != null) mTvMetricApps.setText(String.valueOf(capturedApps));
-                if (mTvMetricUrls != null) mTvMetricUrls.setText(String.valueOf(capturedUrls));
-                if (mTvMetricIps != null) mTvMetricIps.setText(String.valueOf(capturedIps));
-                if (mTvMetricFiles != null) mTvMetricFiles.setText(String.valueOf(capturedFiles));
+                if (mTvMetricCountSafe != null) mTvMetricCountSafe.setText("—");
+                if (mTvMetricApps != null) mTvMetricApps.setText("—");
+                if (mTvMetricUrls != null) mTvMetricUrls.setText("—");
+                if (mTvMetricIps != null) mTvMetricIps.setText("—");
+                if (mTvMetricFiles != null) mTvMetricFiles.setText("—");
 
                 // Trim URLs for display — raw query params make entries unreadably long
                 String displayName = assetName;
@@ -742,7 +743,7 @@ public class AntivirusScanActivity extends BaseActivity {
 
                 if (mMatrixCanvasView != null) {
                     if (spawnParticle) {
-                        mMatrixCanvasView.spawnNode(assetName, AntivirusMatrixView.NodeStatus.SAFE);
+                        mMatrixCanvasView.spawnNode(assetName, AntivirusMatrixView.NodeStatus.PROCESSING);
                     }
                     int pct = Math.round(((float) capturedScanned / Math.max(1, capturedTotal)) * 100f);
                     mMatrixCanvasView.setProgress(pct);
@@ -789,13 +790,14 @@ public class AntivirusScanActivity extends BaseActivity {
     protected void onStart() {
         super.onStart();
         AntivirusScanService.registerListener(mScanServiceListener);
-        syncScanServiceState();
+        mMainHandler.post(mJobRefresh);
     }
 
     @Override
     protected void onStop() {
         super.onStop();
         AntivirusScanService.unregisterListener(mScanServiceListener);
+        mMainHandler.removeCallbacks(mJobRefresh);
     }
 
     @Override
@@ -829,11 +831,7 @@ public class AntivirusScanActivity extends BaseActivity {
 
         try {
             IntentFilter qFilter = new IntentFilter("com.kotsafe.security.ACTION_THREAT_QUARANTINED");
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerReceiver(mQuarantineReceiver, qFilter, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                registerReceiver(mQuarantineReceiver, qFilter);
-            }
+            ContextCompat.registerReceiver(this, mQuarantineReceiver, qFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
         } catch (Exception ignored) {}
         reconcileWithQuarantineVault();
 
@@ -887,19 +885,32 @@ public class AntivirusScanActivity extends BaseActivity {
 
 
     private void syncScanServiceState() {
-        if (AntivirusScanService.isScanning()) {
+        com.kotsafe.security.model.ScanJobRepository.Job active;
+        try {active=new com.kotsafe.security.model.ScanJobRepository(this).active();}
+        catch(RuntimeException unavailable){if(mTvShieldSubtitle!=null)mTvShieldSubtitle.setText("Scan database unavailable");return;}
+        if (active != null) {
             mIsScanning = true;
             if (mMatrixCanvasView != null) {
                 mMatrixCanvasView.setScanning(true);
-                mMatrixCanvasView.setProgress(AntivirusScanService.getCurrentProgress());
-                mMatrixCanvasView.setScanStatus("SCANNING", 0xFF58A6FF);
+                int indicator=0;
+                try {if(active.checkpoint!=null)indicator=new org.json.JSONObject(active.checkpoint).optInt("stage_percent",0);}catch(org.json.JSONException invalid){}
+                mMatrixCanvasView.setProgress(indicator);
+                mMatrixCanvasView.setScanStatus(active.state.name(), 0xFF58A6FF);
             }
+            if(mTvShieldSubtitle!=null)mTvShieldSubtitle.setText(active.state.name() + (active.phase==null?"":" · "+active.phase));
             if (mBtnActionScan != null) {
-                mBtnActionScan.setText("Stop Scan");
+                mBtnActionScan.setText("Cancel Scan");
                 mBtnActionScan.setBackgroundTintList(ColorStateList.valueOf(0xFFF85149));
             }
         } else if (AntivirusScanService.getLastResult() != null) {
+            mIsScanning=false;
+            ScanReportEntry stored = com.kotsafe.security.model.ScanReportDbHelper.getInstance(this).getLatestReport();
             AntivirusScanEngine.ScanResult latest = AntivirusScanService.getLastResult();
+            if(stored != null && !java.util.Objects.equals(stored.runId,latest.runId)) {
+                if(mTvShieldSubtitle!=null)mTvShieldSubtitle.setText("Latest stored assessment: " + com.kotsafe.security.model.AssessmentPolicy.outcome(stored));
+                if(mMatrixCanvasView!=null){mMatrixCanvasView.setScanning(false);mMatrixCanvasView.setScoreDisplay(com.kotsafe.security.model.AssessmentPolicy.scoreText(stored),0xFF58A6FF);}
+                return;
+            }
             if (mLastResult == null || mLastResult != latest || latest.securityScore != mLastResult.securityScore) {
                 mLastResult = latest;
                 displayResult(mLastResult);
@@ -929,17 +940,8 @@ public class AntivirusScanActivity extends BaseActivity {
             }
         }
         if (newlyResolved > 0 || (mLastResult.securityScore < 100 && (mLastResult.threatsDetected > 0 || mLastResult.suspiciousDetected > 0))) {
-            int remainingThreats = 0;
-            int remainingSuspicious = 0;
-            for (AntivirusEvidenceItem ev : mLastResult.evidenceList) {
-                if (ev == null || ev.isQuarantined || ev.isWhitelisted || ev.isSystemApp
-                        || AntivirusEvidenceItem.SEVERITY_RESOLVED.equals(ev.severity)
-                        || AntivirusEvidenceItem.SEVERITY_CLEAN.equals(ev.severity)) {
-                    continue;
-                }
-                if (AntivirusEvidenceItem.SEVERITY_MALICIOUS.equals(ev.severity)) remainingThreats++;
-                else if (AntivirusEvidenceItem.SEVERITY_SUSPICIOUS.equals(ev.severity)) remainingSuspicious++;
-            }
+            int[] counts = AntivirusScanEngine.outstanding(mLastResult.evidenceList);
+            int remainingThreats = counts[0], remainingSuspicious = counts[1];
             if (remainingThreats != mLastResult.threatsDetected || remainingSuspicious != mLastResult.suspiciousDetected) {
                 reanalyzeAndDisplayScore(newlyResolved);
             }
@@ -960,7 +962,8 @@ public class AntivirusScanActivity extends BaseActivity {
             mBtnActionScan.setBackgroundTintList(ColorStateList.valueOf(0xFF58A6FF));
         }
 
-        mScannedCount = result.totalPackagesScanned + result.totalStorageScanned + result.totalHashesScanned + result.totalIpsScanned + result.totalUrlsScanned;
+        mScannedCount = result.totalPackagesScanned + result.totalSplitsScanned + result.totalStorageScanned + result.totalIpsScanned + result.totalUrlsScanned;
+        ScanReportEntry effective = com.kotsafe.security.model.AssessmentPolicy.fromResult(result);
         mThreatsCount = result.threatsDetected + result.suspiciousDetected;
         mSafeCount = Math.max(0, mScannedCount - mThreatsCount);
 
@@ -969,14 +972,7 @@ public class AntivirusScanActivity extends BaseActivity {
         float avgVelocity = (mScannedCount / (float) durationMs) * 1000f;
         if (mPeakVelocity < avgVelocity) mPeakVelocity = avgVelocity;
 
-        // Save structured scan report into audit history
-        try {
-            ScanReportEntry report = ScanReportEntry.fromScanResult(result, false, durationMs);
-            ScanReportDbHelper.getInstance(this).insertReport(report);
-        } catch (Exception e) {
-            com.kotsafe.security.Log.e(TAG, "Failed to save scan report: " + e.getMessage());
-        }
-
+        // The service persists completion once, even when the screen is detached.
         if (mTvScanVelocity != null) {
             mTvScanVelocity.setText(String.format("Avg Velocity: %.0f items/s (Peak: %.0f/s)", avgVelocity, mPeakVelocity));
         }
@@ -989,7 +985,7 @@ public class AntivirusScanActivity extends BaseActivity {
         if (mTvMetricApps != null) mTvMetricApps.setText(String.valueOf(result.totalPackagesScanned));
         if (mTvMetricIps != null) mTvMetricIps.setText(String.valueOf(result.totalIpsScanned));
         if (mTvMetricUrls != null) mTvMetricUrls.setText(String.valueOf(result.totalUrlsScanned));
-        if (mTvMetricFiles != null) mTvMetricFiles.setText(String.valueOf(result.totalStorageScanned + result.totalHashesScanned));
+        if (mTvMetricFiles != null) mTvMetricFiles.setText(String.valueOf(result.totalStorageScanned));
 
         if (mCardVerdictBadge != null) mCardVerdictBadge.setVisibility(View.VISIBLE);
 
@@ -999,41 +995,42 @@ public class AntivirusScanActivity extends BaseActivity {
             }
             if (mMatrixCanvasView != null) {
                 mMatrixCanvasView.setScanStatus("ATTENTION", 0xFFF85149);
-                mMatrixCanvasView.setScoreDisplay(String.valueOf(result.securityScore), 0xFFF85149);
+                mMatrixCanvasView.setScoreDisplay(com.kotsafe.security.model.AssessmentPolicy.score(effective) == null ? "—" : String.valueOf(result.securityScore), 0xFFF85149);
             }
             if (mDotVerdict != null) mDotVerdict.setBackgroundTintList(ColorStateList.valueOf(0xFFF85149));
             if (mCardVerdictBadge != null) mCardVerdictBadge.setStrokeColor(0xFFF85149);
             if (mTvVerdictTitle != null) {
-                mTvVerdictTitle.setText(mThreatsCount >= 3 ? "Malicious Threats Detected" : "Suspicious Indicators Found");
+                mTvVerdictTitle.setText(result.threatsDetected > 0 ? "Threats detected" : "Suspicious findings");
                 mTvVerdictTitle.setTextColor(0xFFF85149);
             }
             if (mTvVerdictSub != null) {
                 mTvVerdictSub.setText(mThreatsCount + " vector items flagged by defense engine");
             }
             if (mTvShieldSubtitle != null) {
-                mTvShieldSubtitle.setText(mThreatsCount + " threat" + (mThreatsCount > 1 ? "s" : "") + " isolated — review below");
+                mTvShieldSubtitle.setText(mThreatsCount + " threat" + (mThreatsCount > 1 ? "s" : "") + " found — review below");
                 mTvShieldSubtitle.setTextColor(ContextCompat.getColor(this, R.color.status_threat));
             }
             addCyberLog("⛔", mCurrentTier.label + " complete — " + mThreatsCount + " threat(s) require attention", 0xFFF85149);
         } else {
             if (mMatrixCanvasView != null) {
                 mMatrixCanvasView.setScanStatus("COMPLETE", ContextCompat.getColor(this, R.color.ok));
-                mMatrixCanvasView.setScoreDisplay(String.valueOf(result.securityScore), ContextCompat.getColor(this, R.color.ok));
+                mMatrixCanvasView.setScoreDisplay(com.kotsafe.security.model.AssessmentPolicy.score(effective) == null ? "—" : String.valueOf(result.securityScore), ContextCompat.getColor(this, R.color.ok));
             }
             if (mDotVerdict != null) mDotVerdict.setBackgroundTintList(ColorStateList.valueOf(0xFF2EA44F));
             if (mCardVerdictBadge != null) mCardVerdictBadge.setStrokeColor(0xFF2EA44F);
             if (mTvVerdictTitle != null) {
-                mTvVerdictTitle.setText("Device Fully Protected");
+                mTvVerdictTitle.setText(com.kotsafe.security.model.AssessmentPolicy.hasCoverage(effective) ?
+                        (com.kotsafe.security.model.AssessmentPolicy.isPartial(effective) ? "Partial inspection — review coverage" : "No threats detected in checked items") : "Coverage unknown");
                 mTvVerdictTitle.setTextColor(ContextCompat.getColor(this, R.color.ok));
             }
             if (mTvVerdictSub != null) {
-                mTvVerdictSub.setText("All " + mScannedCount + " apps, network routes, URLs and files verified clean");
+                mTvVerdictSub.setText(mScannedCount + " recorded checks; visible scope only, subject to coverage limitations");
             }
             if (mTvShieldSubtitle != null) {
-                mTvShieldSubtitle.setText("No threats found — your device is protected");
+                mTvShieldSubtitle.setText("Assessment: " + com.kotsafe.security.model.AssessmentPolicy.outcome(effective));
                 mTvShieldSubtitle.setTextColor(ContextCompat.getColor(this, R.color.ok));
             }
-            addCyberLog("✓", mCurrentTier.label + " complete — all " + mScannedCount + " assets clean", 0xFF2EA44F);
+            addCyberLog("✓", mCurrentTier.label + " assessment: " + com.kotsafe.security.model.AssessmentPolicy.outcome(effective) + " · " + mScannedCount + " recorded checks", 0xFF2EA44F);
         }
 
         if (result.totalSplitsScanned > 0) {
@@ -1128,9 +1125,8 @@ public class AntivirusScanActivity extends BaseActivity {
         List<AntivirusEvidenceItem> filtered = new ArrayList<>();
         for (AntivirusEvidenceItem item : mLastResult.evidenceList) {
             if ("THREATS".equals(mCurrentFilter)) {
-                if (!item.isWhitelisted && !item.isSystemApp
-                        && (AntivirusEvidenceItem.SEVERITY_MALICIOUS.equals(item.severity)
-                        || AntivirusEvidenceItem.SEVERITY_SUSPICIOUS.equals(item.severity))) {
+                if (AntivirusEvidenceItem.SEVERITY_MALICIOUS.equals(item.severity)
+                        || AntivirusEvidenceItem.SEVERITY_SUSPICIOUS.equals(item.severity)) {
                     filtered.add(item);
                 }
             } else if ("APPS".equals(mCurrentFilter)) {
@@ -1237,7 +1233,105 @@ public class AntivirusScanActivity extends BaseActivity {
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.antivirus_menu, menu);
+        menu.add("Scan lifecycle").setOnMenuItemClickListener(item -> {
+            com.kotsafe.security.model.ScanJobRepository repository = new com.kotsafe.security.model.ScanJobRepository(this);
+            java.util.List<com.kotsafe.security.model.ScanJobRepository.Job> jobs = repository.list(10, 0);
+            if (jobs.isEmpty()) {Toast.makeText(this,"No scan jobs",Toast.LENGTH_SHORT).show();return true;}
+            String[] rows = new String[jobs.size()];
+            for(int i=0;i<rows.length;i++)rows[i]=jobs.get(i).mode+" · "+jobs.get(i).state+" · "+jobs.get(i).id;
+            new AlertDialog.Builder(this).setTitle("Scan jobs").setItems(rows,(dialog,index)-> {
+                com.kotsafe.security.model.ScanJobRepository.Job job=jobs.get(index);
+                new AlertDialog.Builder(this).setTitle("Scan controls").setItems(new String[]{"Pause","Resume","Cancel"},(choice,control)-> {
+                    try {
+                        com.kotsafe.security.model.ScanJobRepository.Job changed=repository.control(job.id,new String[]{"PAUSE","RESUME","CANCEL"}[control]);
+                        if(("RESUMING".equals(changed.state.name()) || "QUEUED".equals(changed.state.name())) && changed.worker==null)AntivirusScanService.startJob(this,changed.id);
+                        Toast.makeText(this,changed.state.name(),Toast.LENGTH_SHORT).show();
+                    }catch(RuntimeException invalid){Toast.makeText(this,"Control unavailable in the current scan state",Toast.LENGTH_SHORT).show();}
+                }).show();
+            }).show();return true;
+        });
+        menu.add("Security overview").setOnMenuItemClickListener(item -> {
+            com.kotsafe.security.views.TlsReviewDialog.dashboard(this);
+            return true;
+        });
+        menu.add("TLS investigations").setOnMenuItemClickListener(item -> {
+            com.kotsafe.security.views.TlsReviewDialog.show(this);
+            return true;
+        });
         return true;
+    }
+
+    private void reportOptions(java.util.List<ScanReportEntry> reports, String[] rows, int index) {
+        ScanReportEntry selected = reports.get(index);
+        androidx.appcompat.app.AlertDialog.Builder menu = new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Scan #" + selected.id)
+                .setMessage(rows[index])
+                .setPositiveButton("Details", (d, i) -> {
+                    if (!getSupportFragmentManager().isStateSaved())
+                        ScanReportDetailsDialog.newInstance(selected)
+                                .show(getSupportFragmentManager(), ScanReportDetailsDialog.TAG);
+                })
+                .setNeutralButton("Export", (d, i) ->
+                        previewReport(com.kotsafe.security.model.ScanComparison.summary(selected)));
+        if (reports.size() > 1) menu.setNegativeButton("Compare", (d, i) -> {
+            java.util.List<String> choices = new java.util.ArrayList<>(java.util.Arrays.asList(rows));
+            choices.remove(index);
+            new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Compare with")
+                    .setItems(choices.toArray(new String[0]), (picker, n) -> {
+                        int other = n < index ? n : n + 1;
+                        previewReport(com.kotsafe.security.model.ScanComparison.compare(
+                                reports.get(Math.max(index,other)),reports.get(Math.min(index,other))));
+                    }).setNegativeButton(android.R.string.cancel, null).show();
+        });
+        menu.show();
+    }
+
+    private void previewReport(String text) {
+        new androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Scan report preview")
+                .setMessage(text)
+                .setPositiveButton("Share", (d,i) -> {
+                    Intent intent = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_SUBJECT, "KotSafe scan report")
+                            .putExtra(Intent.EXTRA_TEXT, text);
+                    startActivity(Intent.createChooser(intent, "Share report"));
+                }).setNegativeButton(android.R.string.cancel,null).show();
+    }
+
+    private void showRecentReports() {
+        android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            final String incomplete;
+            final java.util.List<ScanReportEntry> reports;
+            try {
+                ScanReportDbHelper db = ScanReportDbHelper.getInstance(app);
+                reports = db.getAllReports(5);
+                incomplete = db.latestIncomplete();
+            } catch (RuntimeException failure) {
+                runOnUiThread(() -> Toast.makeText(app, "Scan history unavailable", Toast.LENGTH_SHORT).show());
+                return;
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || getSupportFragmentManager().isStateSaved()) return;
+                if (reports.isEmpty()) {
+                    Toast.makeText(app, incomplete == null ? "No completed scans yet" : incomplete, Toast.LENGTH_LONG).show();
+                    return;
+                }
+                String[] rows = new String[reports.size()];
+                java.text.DateFormat date = java.text.DateFormat.getDateTimeInstance(
+                        java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT);
+                for (int i = 0; i < rows.length; i++) {
+                    ScanReportEntry r = reports.get(i);
+                    rows[i] = "#" + r.id + " · " + date.format(new java.util.Date(r.timestamp)) + " · " + r.scanMode
+                            + (r.isBackground ? " · Background" : " · Manual")
+                            + "\n" + com.kotsafe.security.model.AssessmentPolicy.scoreText(r) + " · " + r.threatsDetected
+                            + " threats · " + r.suspiciousDetected + " suspicious";
+                }
+                new androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle(incomplete == null ? "Last 5 scan reports" : "Last 5 scan reports\n" + incomplete)
+                        .setItems(rows, (dialog, index) -> reportOptions(reports, rows, index))
+                        .setNegativeButton(android.R.string.cancel, null).show();
+            });
+        }, "KotSafe-report-history").start();
     }
 
     @Override
@@ -1253,31 +1347,12 @@ public class AntivirusScanActivity extends BaseActivity {
             startActivity(new Intent(this, SecurityActionsActivity.class));
             return true;
         } else if (id == R.id.action_scan_reports) {
-            ScanReportEntry latest = ScanReportDbHelper.getInstance(this).getLatestReport();
-            if (latest != null) {
-                ScanReportDetailsDialog.newInstance(latest).show(getSupportFragmentManager(), ScanReportDetailsDialog.TAG);
-            } else {
-                Toast.makeText(this, "No scan audit reports found yet.", Toast.LENGTH_SHORT).show();
-            }
+            showRecentReports();
             return true;
         } else if (id == R.id.action_export_report) {
             ScanReportEntry latest = ScanReportDbHelper.getInstance(this).getLatestReport();
             if (latest != null) {
-                String exportText = "🛡️ KotSafe / KotSafe Scan Audit Report\n" +
-                        "Mode: " + latest.scanMode + (latest.isBackground ? " (Daily Background)" : " (Manual)") + "\n" +
-                        "Security Score: " + latest.securityScore + "/100\n" +
-                        "Threats: " + latest.threatsDetected + " | Suspicious: " + latest.suspiciousDetected + "\n" +
-                        "Packages Scanned: " + latest.packagesScanned + "\n" +
-                        "Split APKs: " + latest.splitsScanned + "\n" +
-                        "Storage Files: " + latest.storageScanned + "\n" +
-                        "Network Endpoints: " + (latest.ipsScanned + latest.urlsScanned) + "\n" +
-                        "Duration: " + (latest.durationMs / 1000.0) + "s\n" +
-                        "Summary: " + latest.summary;
-                Intent shareIntent = new Intent(Intent.ACTION_SEND);
-                shareIntent.setType("text/plain");
-                shareIntent.putExtra(Intent.EXTRA_SUBJECT, "Security Scan Report");
-                shareIntent.putExtra(Intent.EXTRA_TEXT, exportText);
-                startActivity(Intent.createChooser(shareIntent, "Export Scan Report"));
+                previewReport(com.kotsafe.security.model.ScanComparison.summary(latest));
             } else {
                 Toast.makeText(this, "No scan telemetry available to export", Toast.LENGTH_SHORT).show();
             }
@@ -1372,29 +1447,14 @@ public class AntivirusScanActivity extends BaseActivity {
         int oldThreatsCount = mThreatsCount;
         int oldSafeCount = mSafeCount;
 
-        // Tally remaining uncontained threats
-        int remainingThreats = 0;
-        int remainingSuspicious = 0;
-        if (mLastResult.evidenceList != null) {
-            for (AntivirusEvidenceItem ev : mLastResult.evidenceList) {
-                if (ev == null || ev.isQuarantined || ev.isWhitelisted || ev.isSystemApp
-                        || AntivirusEvidenceItem.SEVERITY_RESOLVED.equals(ev.severity)
-                        || AntivirusEvidenceItem.SEVERITY_CLEAN.equals(ev.severity)) {
-                    continue;
-                }
-                if (AntivirusEvidenceItem.SEVERITY_MALICIOUS.equals(ev.severity)) {
-                    remainingThreats++;
-                } else if (AntivirusEvidenceItem.SEVERITY_SUSPICIOUS.equals(ev.severity)) {
-                    remainingSuspicious++;
-                }
-            }
-        }
+        int[] counts = AntivirusScanEngine.outstanding(mLastResult.evidenceList);
+        int remainingThreats = counts[0], remainingSuspicious = counts[1];
 
         // Re-analyze Score
         int newScore = 100;
         newScore -= (remainingThreats * 30);
         newScore -= (remainingSuspicious * 8);
-        if (newScore < 10 && (remainingThreats > 0 || remainingSuspicious > 0)) newScore = 15;
+        if (newScore < 10 && (remainingThreats > 0 || remainingSuspicious > 0)) newScore = 10;
         if (newScore < 0) newScore = 0;
         if (remainingThreats == 0 && remainingSuspicious == 0) newScore = 100;
 

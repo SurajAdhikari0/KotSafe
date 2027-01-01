@@ -170,3 +170,17 @@ The validation did not activate a persistent service or alter DNS/tunnel routes.
 The pre-existing 8787 listener and existing services were preserved. The public
 hostname/OAuth configuration, trusted key refresh, verified owner provisioning,
 real ChatGPT installation, device approval and packet/egress checks remain open.
+
+## Corrective scan lifecycle implementation (release gates pending)
+
+See [scan lifecycle, scope, cache, migration and rollback contract](../../docs/ANTIVIRUS_SCAN_LIFECYCLE.md).
+The source registry now includes 37 tools and 34 Android actions. start_scan accepts
+QUICK, FULL, DEEP or CUSTOM, validated scan_configuration, and STANDARD, FRESH or
+ADAPTIVE cache policy. Omitted mode remains QUICK. Success confirms durable
+acceptance only. get_scan_status reads exact job state; get_security_report accepts
+an optional scan_job_id under Reports permission. New tools also include
+control_scan, list_scan_jobs, get_scan_findings, get_scan_history and
+get_antivirus_diagnostics. Existing tools and approval rules are preserved.
+Deploy the compatible server before the new APK; older servers reject a 34-action
+advertisement. Local build, production registry and connector discovery are
+separate release gates. No production deployment is implied by this documentation.

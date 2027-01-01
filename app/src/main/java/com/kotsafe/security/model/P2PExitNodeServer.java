@@ -336,31 +336,8 @@ public class P2PExitNodeServer {
             DataOutputStream out = new DataOutputStream(clientSocket.getOutputStream());
 
 
-            // ── Phase 2: Post-Quantum ML-KEM-768 Handshake (forward secrecy) ──────────
-            // If the client supports quantum-safe tunneling, it will start the session
-            // with the KYPR magic (0x4B595052). We detect this by peeking ahead.
-            // Classic SOCKS5 clients send 0x05 first — they fall through to legacy auth.
-            clientSocket.setSoTimeout(5000); // short timeout for handshake detection
-            in.mark(4);
-            int firstByte = in.readUnsignedByte();
-            in.reset();
-
-            if (firstByte == 0x4B) {
-                // Quantum-capable client — perform ML-KEM-768 key exchange
-                try {
-                    QuantumSafeHandshake.ServerResult qr = QuantumSafeHandshake.serverHandshake(in, out);
-                    // Replace the shared-password crypto with per-session quantum-derived key
-                    mDecryptionKey = qr.sessionKeyHex;
-                    Log.i(TAG, "Quantum handshake complete — AES session key derived from ML-KEM-768");
-                } catch (Exception qe) {
-                    Log.w(TAG, "Quantum handshake failed, dropping connection: " + qe.getMessage());
-                    clientSocket.close();
-                    return;
-                }
-            }
-            // else: classic SOCKS5 client — existing token auth path runs below unchanged.
-            clientSocket.setSoTimeout(30000); // restore normal data timeout
-            // ── End quantum handshake gate ─────────────────────────────────────────────
+            // Hybrid TLS terminates per relay stream before this SOCKS5 parser.
+            clientSocket.setSoTimeout(30000);
 
             // 1. SOCKS5 Greeting (RFC 1928)
             int version = in.readUnsignedByte();

@@ -113,32 +113,44 @@ public class GatewayProfileManager {
     }
 
     /**
-     * Auto-detects country code based on profile name hints or defaults to IN.
+     * Auto-detects country code from explicit country/city names in the profile name,
+     * returning empty string when unknown (never assumes a default country).
      */
     public static String autoDetectCountry(String name) {
-        if (name == null)
+        if (name == null || name.trim().isEmpty())
+            return "";
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (matchesToken(lower, "india", "mumbai", "delhi", "blr", "bengaluru", "bangalore"))
             return "IN";
-        String lower = name.toLowerCase();
-        if (lower.contains("india") || lower.contains("mumbai") || lower.contains("delhi") || lower.contains("blr"))
-            return "IN";
-        if (lower.contains("us") || lower.contains("usa") || lower.contains("america") || lower.contains("york")
-                || lower.contains("ny") || lower.contains("california"))
+        if (matchesToken(lower, "us", "usa", "america", "new york", "ny", "california"))
             return "US";
-        if (lower.contains("uae") || lower.contains("dubai") || lower.contains("abu dhabi"))
+        if (matchesToken(lower, "uae", "dubai", "abu dhabi"))
             return "AE";
-        if (lower.contains("uk") || lower.contains("london") || lower.contains("britain"))
+        if (matchesToken(lower, "uk", "london", "britain"))
             return "GB";
-        if (lower.contains("singapore") || lower.contains("sg"))
+        if (matchesToken(lower, "singapore", "sg"))
             return "SG";
-        if (lower.contains("germany") || lower.contains("de") || lower.contains("frankfurt"))
+        if (matchesToken(lower, "germany", "de", "frankfurt"))
             return "DE";
-        if (lower.contains("qatar") || lower.contains("doha"))
+        if (matchesToken(lower, "qatar", "doha"))
             return "QA";
-        if (lower.contains("saudi") || lower.contains("riyadh"))
+        if (matchesToken(lower, "saudi", "riyadh"))
             return "SA";
-        if (lower.contains("kuwait"))
+        if (matchesToken(lower, "kuwait"))
             return "KW";
-        return "IN";
+        if (matchesToken(lower, "nepal", "kathmandu"))
+            return "NP";
+        return "";
+    }
+
+    private static boolean matchesToken(String text, String... tokens) {
+        for (String token : tokens) {
+            if (java.util.regex.Pattern.compile("(?<![a-z])" + java.util.regex.Pattern.quote(token) + "(?![a-z])")
+                    .matcher(text).find()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -181,7 +193,8 @@ public class GatewayProfileManager {
                 continue;
 
             if (strictCountryLock) {
-                if (effectiveCountry(p).equalsIgnoreCase(targetCountry)) {
+                String candidateCountry = effectiveCountry(p);
+                if (!targetCountry.isEmpty() && candidateCountry.equalsIgnoreCase(targetCountry)) {
                     candidates.add(p);
                 }
             } else {

@@ -390,6 +390,14 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/report_explain_chatgpt"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="Explain in ChatGPT"
+            android:visibility="gone" />
+
         <!-- Action Buttons -->
         <LinearLayout
             android:layout_width="match_parent"

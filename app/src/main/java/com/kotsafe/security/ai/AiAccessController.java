@@ -189,7 +189,7 @@ public class AiAccessController {
                     sb.append("[ALERTS] ");
                     int alertCount = 0;
                     for (AlertRecord r : alerts) {
-                        sb.append("[").append(r.severity.name().charAt(0)).append("] ").append(r.title).append("; ");
+                        sb.append("[").append(com.kotsafe.security.model.SocReview.currentSeverity(mContext,r).name().charAt(0)).append("] ").append(r.title).append("; ");
                         alertCount++;
                         if (alertCount >= 4) break;
                     }
@@ -203,7 +203,7 @@ public class AiAccessController {
                 ScanReportDbHelper reportDb = ScanReportDbHelper.getInstance(mContext);
                 ScanReportEntry last = reportDb.getLatestReport();
                 if (last != null) {
-                    sb.append("[ANTIVIRUS] Score:").append(last.securityScore).append("/100 | Threats:").append(last.threatsDetected)
+                    sb.append("[ANTIVIRUS] Score:").append(com.kotsafe.security.model.AssessmentPolicy.scoreText(last)).append(" | Threats:").append(last.threatsDetected)
                       .append(" | Suspicious:").append(last.suspiciousDetected).append("\n");
                 }
             } catch (Exception ignored) {}

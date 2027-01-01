@@ -179,6 +179,10 @@ public class EvidenceDetailActivity extends BaseActivity {
         tvSubtitle.setText(mSubtitle != null && !mSubtitle.isEmpty() ? mSubtitle : mIocType);
         tvIocFull.setText(mIocValue + " (" + mIocType + ")");
         tvOriginPackage.setText(mPackageName != null && !mPackageName.isEmpty() ? mPackageName : "Unknown origin");
+        if (mPackageName != null && !mPackageName.isEmpty() && !mPackageName.startsWith("uid:")) {
+            tvOriginPackage.append("  ·  Security passport");
+            tvOriginPackage.setOnClickListener(v -> com.kotsafe.security.views.AppPassport.show(this,mPackageName));
+        }
         tvDetectionDetails.setText(mDetails);
 
         // Path Display & Copy

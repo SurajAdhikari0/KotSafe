@@ -109,13 +109,13 @@
     <color name="bottomNavIndicator">#162E44</color>
 
     <!-- Security Profile (Night Mode) -->
-    <color name="profileSheetBg">#0B0F14</color>
-    <color name="profileCardBg">#141B24</color>
+    <color name="profileSheetBg">#0C1613</color>
+    <color name="profileCardBg">#15221D</color>
     <color name="profileCardBorder">#293646</color>
     <color name="profileTierBadgeBg">#12382E</color>
     <color name="profileTierBadgeFg">#6EE7B7</color>
-    <color name="profileHeroStart">#172333</color>
-    <color name="profileHeroEnd">#101720</color>
+    <color name="profileHeroStart">#173C30</color>
+    <color name="profileHeroEnd">#142C26</color>
     <color name="profileTextPrimary">#F8FAFC</color>
     <color name="profileTextSecondary">#AAB7C8</color>
     <color name="profileTextTertiary">#D1D9E6</color>

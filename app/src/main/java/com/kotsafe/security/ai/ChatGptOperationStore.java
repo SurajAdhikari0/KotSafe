@@ -182,9 +182,7 @@ public final class ChatGptOperationStore extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_TRANSITIONS);
-        db.execSQL("DROP TABLE IF EXISTS " + TABLE_OPS);
-        onCreate(db);
+        throw new android.database.sqlite.SQLiteException("Unsupported operation-store upgrade; operation history preserved");
     }
 
     public synchronized boolean admitDelivered(String operationId, String requestId, String deviceId,

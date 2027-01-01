@@ -957,6 +957,7 @@ public class SettingsActivity extends BaseActivity implements PreferenceFragment
                 themePref.setOnPreferenceChangeListener((preference, newValue) -> {
                     String mode = newValue.toString();
                     Prefs.applyThemeMode(mode);
+                    if (isAdded()) requireActivity().recreate();
                     return true;
                 });
             }

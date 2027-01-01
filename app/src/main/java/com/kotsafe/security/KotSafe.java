@@ -73,6 +73,7 @@ public class KotSafe extends Application {
         builder.apply();
 
         mInstance = new WeakReference<>(this);
+        com.kotsafe.security.p2p.RelayPolicy.load(this);
         Utils.applyAppLocale(this);
         mLocalizedContext = createConfigurationContext(Utils.getLocalizedConfig(this));
         mIsUsharkAvailable = CaptureService.isUsharkAvailable(this);
@@ -82,6 +83,12 @@ public class KotSafe extends Application {
 
         // Schedule security database maintenance & retention
         com.kotsafe.security.model.RetentionWorker.schedulePeriodic(this);
+
+        com.kotsafe.security.model.ScanJobRepository scanJobs = new com.kotsafe.security.model.ScanJobRepository(this);
+        scanJobs.recoverAbandoned();
+        for (com.kotsafe.security.model.ScanJobRepository.Job pending : scanJobs.list(20,0))
+            if (pending.state == com.kotsafe.security.model.ScanJobRepository.State.QUEUED)
+                com.kotsafe.security.model.ScanDispatchWorker.enqueue(this,pending.id);
 
         // Schedule automatic daily background deep scan
         com.kotsafe.security.model.DailyDeepScanWorker.schedulePeriodic(this);

@@ -93,41 +93,7 @@ public class EvidenceDbHelper extends SQLiteOpenHelper {
         } catch (Exception ignored) {}
     }
 
-    @Override
-    public void onOpen(SQLiteDatabase db) {
-        super.onOpen(db);
-        purgeSystemAppEvidence(db);
-    }
-
-    public void purgeSystemAppEvidence(SQLiteDatabase db) {
-        try {
-            // Remove any legacy evidence for official Android, Google, Samsung, OPPO, ColorOS, HeyTap, and OEM apps
-            String sql = "DELETE FROM " + TABLE_EVIDENCE + " WHERE " +
-                    COL_PACKAGE_NAME + " LIKE 'com.google.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.android.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'android%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.samsung.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.sec.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.miui.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.xiaomi.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.huawei.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.oppo.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.coloros.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.heytap.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.oplus.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.oppoex.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.vivo.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.iqoo.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.motorola.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.asus.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.oneplus.%' OR " +
-                    COL_PACKAGE_NAME + " LIKE 'com.qualcomm.%'";
-            db.execSQL(sql);
-        } catch (Exception e) {
-            Log.w(TAG, "purgeSystemAppEvidence error: " + e.getMessage());
-        }
-    }
-
+    // Retain original evidence. A package namespace is not an identity or retention policy.
     @Override
     public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS " + TABLE_EVIDENCE + " (" +
@@ -182,14 +148,6 @@ public class EvidenceDbHelper extends SQLiteOpenHelper {
     public long insertEvidence(String type, String title, String description,
                                 int riskScore, String verdict, String packageName,
                                 String iocValue, String iocType, String source) {
-        // Suppress only packages verified as installed system components. Namespace alone is forgeable.
-        if (packageName != null && Utils.isSystemApp(mContext, packageName)) {
-            return -1;
-        }
-        if (iocValue != null && SecurityBlocklistManager.isOfficialDomain(iocValue)) {
-            return -1;
-        }
-
         ContentValues cv = new ContentValues();
         cv.put(COL_TYPE, type);
         cv.put(COL_TITLE, title);

@@ -17,19 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Risk Correlation Engine — combines signals from multiple sensors
- * to detect threats that no single sensor can identify alone.
- *
- * Correlation rules (examples):
- *   - App with hidden service + contacts suspicious C2 IP → HIGH risk
- *   - Side-loaded APK + accesses sensitive permissions + DGA domain → CRITICAL
- *   - App with 0 hits (new install) + communicates on port 4444 → HIGH
- *   - Same domain contacted by 3+ different apps → possible SDK C2
- *   - Hash flagged by 2+ TI providers → confirmed malware
- *
- * All results are stored in EvidenceDbHelper as correlated evidence items.
- */
+/** Correlates fresh, attributed evidence without equating repeated traffic with malware. */
 public class RiskCorrelationEngine {
     private static final String TAG = "RiskCorrelationEngine";
 
@@ -61,173 +49,34 @@ public class RiskCorrelationEngine {
      * Returns a combined risk verdict.
      */
     public CorrelationResult correlateApp(String packageName) {
-        boolean isSelf = packageName != null && packageName.equals(mContext.getPackageName());
-        if (isSelf) {
-            CorrelationResult res = new CorrelationResult(0, "CLEAN");
-            res.packageName = packageName;
-            res.signals = java.util.Collections.singletonList("KotSafe Security Sentinel (Self Host Application)");
-            res.recommendation = "Self Core Protection Engine";
-            return res;
-        }
-
-        boolean isSys = packageName != null && Utils.isSystemApp(mContext, packageName);
-
-        int score = 0;
-        List<String> signals = new ArrayList<>();
-        boolean planeStatic = false;
-        boolean planeNetwork = false;
-        boolean planeBehavioral = false;
-
-        // Signal 1: Hash flagged by TI or YARA
-        List<FileHashEntry> hashes = FileHashDbHelper.getInstance(mContext)
-                .queryHashesByPackage(packageName);
-        int maliciousHashCount = 0;
-        int suspiciousHashCount = 0;
-        for (FileHashEntry h : hashes) {
-            if (FileHashEntry.THREAT_MALICIOUS.equals(h.threatStatus)) maliciousHashCount++;
-            else if (FileHashEntry.THREAT_SUSPICIOUS.equals(h.threatStatus)) suspiciousHashCount++;
-        }
-        if (maliciousHashCount > 0) {
-            score += 50;
-            planeStatic = true;
-            signals.add("Hash confirmed malicious by Threat Intelligence (" + maliciousHashCount + " APK segments)");
-        } else if (suspiciousHashCount > 0) {
-            score += 20;
-            signals.add("Hash flagged suspicious by Threat Intelligence");
-        }
-
-        // Signal 2: Hidden service (no launcher)?
-        boolean isHiddenService = false;
-        for (FileHashEntry h : hashes) {
-            if (h.isServiceApp && !h.isSystemApp && h.threatStatus != null
-                    && h.threatStatus.equals(FileHashEntry.THREAT_SUSPICIOUS)) {
-                isHiddenService = true;
-                break;
-            }
-        }
-        if (isHiddenService) {
-            score += 25;
-            planeBehavioral = true;
-            signals.add("Hidden background service (no launcher activity)");
-        }
-
-        // Signal 3: Network connections to suspicious endpoints?
-        List<UrlVisitLog> visits = mDb.logs().getVisitsForPackage(packageName, 50);
-        int suspiciousVisits = 0, maliciousVisits = 0;
-        Map<String, Integer> domainCount = new HashMap<>();
-        for (UrlVisitLog v : visits) {
-            if ("MALICIOUS".equals(v.verdict)) maliciousVisits++;
-            else if ("SUSPICIOUS".equals(v.verdict)) suspiciousVisits++;
-            String dom = v.domain;
-            if (dom != null && !SecurityBlocklistManager.isOfficialDomain(dom)) {
-                domainCount.put(dom, domainCount.getOrDefault(dom, 0) + 1);
-            }
-        }
-        if (maliciousVisits > 0) {
-            score += 35;
-            planeNetwork = true;
-            signals.add("Connected to " + maliciousVisits + " confirmed malicious endpoints");
-        }
-        if (suspiciousVisits > 0) {
-            score += 15;
-            signals.add("Connected to " + suspiciousVisits + " suspicious endpoints");
-        }
-
-        // Signal 4: Beaconing pattern (same non-official domain hit many times)?
-        for (Map.Entry<String, Integer> e : domainCount.entrySet()) {
-            String domain = e.getKey();
-            if (e.getValue() >= 10 && !SecurityBlocklistManager.isOfficialDomain(domain)) {
-                boolean isSuspiciousHost = SecurityBlocklistManager.getInstance(mContext).isDomainBlocked(domain)
-                        || domain.endsWith(".onion") || domain.endsWith(".xyz") || domain.endsWith(".top")
-                        || suspiciousVisits > 0 || maliciousVisits > 0;
-                if (isSuspiciousHost) {
-                    score += 15;
-                    planeNetwork = true;
-                    signals.add("Possible C2 beaconing cadence to untrusted endpoint: " + domain + " (" + e.getValue() + " hits)");
-                    break;
-                }
-            }
-        }
-
-        // Signal 5: Heuristic analysis of file
-        Set<String> uniqueFindings = new HashSet<>();
-        int heuristicScore = 0;
-        for (FileHashEntry h : hashes) {
-            HeuristicAnalyzer.HeuristicResult hr = HeuristicAnalyzer.analyzeFile(h);
-            for (String f : hr.findings) {
-                if (uniqueFindings.add(f)) {
-                    heuristicScore += hr.riskScore / 4;
-                    signals.add(f);
-                }
-            }
-        }
-        score += Math.min(30, heuristicScore);
-
-        // Signal 6: Sideloaded installer check (Non-system only)
-        if (!isSys && packageName != null) {
-            try {
-                android.content.pm.PackageManager pm = mContext.getPackageManager();
-                String installer = pm.getInstallerPackageName(packageName);
-                if (installer == null || (!installer.equals("com.android.vending") && !installer.contains("fdroid"))) {
-                    score += 15;
-                    planeBehavioral = true;
-                    signals.add("Sideloaded / untrusted installation origin: " + (installer != null ? installer : "Unknown source"));
-                }
-            } catch (Exception ignored) {}
-        }
-
-        // Multi-Plane True Positive Correlation Rule:
-        int correlatedPlanes = (planeStatic ? 1 : 0) + (planeNetwork ? 1 : 0) + (planeBehavioral ? 1 : 0);
-        if (correlatedPlanes >= 2 && !isSys) {
-            if (planeStatic) {
-                score = Math.max(85, score);
-                signals.add("HIGH-CONFIDENCE TRUE POSITIVE: Corroborated with verified static IOC across " + correlatedPlanes + " independent telemetry planes");
-            } else {
-                // Without static malware corroboration, behavioral + network anomalies are capped at SUSPICIOUS (Monitored)
-                score = Math.max(50, Math.min(score, 65));
-                signals.add("ELEVATED ANOMALY: Corroborated behavioral & network telemetry without confirmed static malware IOC (Monitored)");
-            }
-        }
-
-        // System App & Service Safeguard:
-        // System components are NEVER treated as malware; capped strictly at LOW
-        String verdict;
-        if (isSys) {
-            score = (score > 0) ? Math.min(12, score) : 0;
-            verdict = (score > 0) ? "LOW" : EvidenceDbHelper.VERDICT_SAFE;
-            if (score > 0) {
-                signals.add("System OS Service - Monitored for AI Log & Activity Baseline Analysis");
-            }
-        } else {
-            score = Math.min(100, score);
-            verdict = score >= 75 ? EvidenceDbHelper.VERDICT_MALICIOUS
-                    : score >= 40 ? EvidenceDbHelper.VERDICT_SUSPICIOUS
-                    : score >= 20 ? "LOW"
-                    : EvidenceDbHelper.VERDICT_SAFE;
-        }
-
-        CorrelationResult result = new CorrelationResult(score, verdict);
+        if (packageName == null || packageName.isEmpty()) return new CorrelationResult(0, "UNKNOWN");
+        long updated = 0;
+        try {
+            updated = mContext.getPackageManager().getPackageInfo(packageName,0).lastUpdateTime;
+        } catch (Exception unavailable) { /* unknown installation */ }
+        EvidenceCorrelationEngine.Assessment a = EvidenceCorrelationEngine.evaluate(packageName,
+                FileHashDbHelper.getInstance(mContext).queryHashesByPackage(packageName),
+                mDb.logs().getVisitsForPackage(packageName,50), System.currentTimeMillis(),updated,false,false);
+        String verdict = "suspicious".equals(a.verdict) ? EvidenceDbHelper.VERDICT_SUSPICIOUS :
+                "likely benign".equals(a.verdict) ? EvidenceDbHelper.VERDICT_SAFE : "UNKNOWN";
+        CorrelationResult result = new CorrelationResult(a.score,verdict);
         result.packageName = packageName;
-        result.signals = signals;
-        if (isSys) {
-            result.recommendation = "System OS Service - Low Risk / Monitored (Future AI baseline telemetry).";
-        } else {
-            result.recommendation = buildRecommendation(score, signals);
+        result.signals.addAll(a.support);
+        for (String gap : a.missing) result.signals.add("Missing · " + gap);
+        result.recommendation = "UNKNOWN".equals(verdict) ? "Collect recent file and network evidence" :
+                a.score > 0 ? "Review app identity and destination evidence" : "Continue monitoring";
+        if (a.score >= 40) {
+            String detail = String.join(" | ",result.signals);
+            boolean duplicate = false;
+            for (EvidenceDbHelper.EvidenceRecord row : mDb.evidence().getRecentEvidence(100)) {
+                if (packageName.equals(row.packageName) && "CORRELATION_V2".equals(row.source)
+                        && detail.equals(row.description) && row.timestamp >= System.currentTimeMillis()-1800000L) {
+                    duplicate = true; break;
+                }
+            }
+            if (!duplicate) mDb.evidence().insertEvidence("CORRELATION","App review · "+packageName,
+                    detail,a.score,verdict,packageName,packageName,"APP","CORRELATION_V2");
         }
-
-        // Store correlation result as evidence if suspicious/malicious or system low-risk
-        if (score >= 40 && !isSys) {
-            String detail = signals.isEmpty() ? "No additional details" : "• " + String.join("\n• ", signals);
-            mDb.evidence().insertEvidence(
-                    "CORRELATION",
-                    "Correlated threat: " + packageName,
-                    detail, score, verdict, packageName,
-                    packageName, "APP", "CORRELATION"
-            );
-            Log.i(TAG, "Correlation result for " + packageName +
-                    ": score=" + score + " verdict=" + verdict);
-        }
-
         return result;
     }
 
@@ -255,10 +104,9 @@ public class RiskCorrelationEngine {
                         domain, null, 443, null);
 
                 if (hr.isSuspicious || hr.isMalicious) {
-                    int score = Math.min(100, 30 + hr.riskScore);
+                    int score = Math.min(60, 30 + hr.riskScore);
                     CorrelationResult cr = new CorrelationResult(score,
-                            hr.isMalicious ? EvidenceDbHelper.VERDICT_MALICIOUS
-                                    : EvidenceDbHelper.VERDICT_SUSPICIOUS);
+                            EvidenceDbHelper.VERDICT_SUSPICIOUS);
                     cr.signals.add("Domain " + domain + " contacted by " + apps.size() + " distinct apps");
                     cr.signals.addAll(hr.findings);
                     cr.recommendation = "Investigate shared domain: " + domain;
@@ -276,12 +124,5 @@ public class RiskCorrelationEngine {
         }
 
         return results;
-    }
-
-    private String buildRecommendation(int score, List<String> signals) {
-        if (score >= 75) return "⛔ High confidence threat. Block immediately and consider uninstall.";
-        if (score >= 50) return "⚠️ Suspicious activity confirmed. Review permissions and network access.";
-        if (score >= 30) return "ℹ️ Low-risk indicators found. Monitor for further activity.";
-        return "✅ No significant threats detected.";
     }
 }

@@ -197,6 +197,14 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
 
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(requireContext());
         mDeviceId = getOrCreateDeviceId(prefs);
+        relayProtection = new Preference(requireContext());
+        relayProtection.setTitle("Paired relay protection");
+        relayProtection.setOrder(1);
+        relayProtection.setOnPreferenceClickListener(pref -> {
+            com.kotsafe.security.p2p.RelayPolicy.choose(requireContext(), this::updateLiveStatusUI);
+            return true;
+        });
+        getPreferenceScreen().addPreference(relayProtection);
 
         mGatewayStatus = Objects.requireNonNull(findPreference("personal_gateway_status"));
         mModeBanner = findPreference("personal_gateway_mode_banner");
@@ -1502,7 +1510,10 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
         }
     }
 
+    private Preference relayProtection;
     private void updateLiveStatusUI() {
+        if (relayProtection != null) relayProtection.setSummary(
+                com.kotsafe.security.model.backend.CustomHttpProvider.relayProtection());
         Context ctx = getSafeContext();
         if (mGatewayStatus == null || ctx == null) return;
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(ctx);
@@ -1602,7 +1613,7 @@ public class P2PExitNodeSettings extends SettingsSubFragment implements P2PExitN
             if (exitIp != null && !exitIp.isEmpty()) ipStr = " • Exit IP: " + exitIp;
 
             String modeStr = prefs.getString(GatewayPreferenceKeys.TRANSPORT_MODE, "automatic");
-            boolean directP2p = com.kotsafe.security.p2p.GatewayTelemetry.getInstance().isDirectP2PActive();
+            boolean directP2p = com.kotsafe.security.p2p.RelayPolicy.standard() ? com.kotsafe.security.p2p.GatewayTelemetry.getInstance().isDirectP2PActive() : com.kotsafe.security.model.backend.CustomHttpProvider.hybridDirectActive();
             if (CaptureService.isServiceActive()) {
                 mGatewayStatus.setIcon(R.drawable.ic_status_dot_green);
                 if (directP2p) {

@@ -34,6 +34,11 @@
             app:iconSpaceReserved="true"
             app:persistent="false"
             app:defaultValue="false" />
+        <SwitchPreferenceCompat
+            app:key="chatgpt_protection_history"
+            app:title="Protection timeline"
+            app:summary="Keep the last 64 firewall and VPN state changes on this device. Turning this off clears the history."
+            app:persistent="false" />
         <Preference
             app:key="chatgpt_reset_access"
             app:title="@string/chatgpt_reset_title"
@@ -52,4 +57,8 @@
             app:icon="@drawable/ic_cat_ai"
             app:iconSpaceReserved="true" />
     </PreferenceCategory>
+    <Preference
+        app:key="chatgpt_diagnostics"
+        app:title="@string/chatgpt_diagnostics_title"
+        app:summary="@string/chatgpt_diagnostics_summary" />
 </PreferenceScreen>

@@ -399,6 +399,7 @@ public class CaptureService extends VpnService implements Runnable {
         mBilling = Billing.newInstance(this);
 
         Log.d(CaptureService.TAG, "onStartCommand");
+        new Thread(() -> com.kotsafe.security.model.LocalShellMonitor.checkAndAlert(this), "LocalShellMonitor").start();
 
         // NOTE: a null intent may be delivered due to START_STICKY
         // It can be simulated by starting the capture, putting KotSafe in the background and then running:
@@ -466,7 +467,11 @@ public class CaptureService extends VpnService implements Runnable {
         }
 
         // Retrieve DNS server
-        String fallbackDnsV4 = Prefs.getDnsServerV4(mPrefs);
+        boolean isGatewayClientStartup = isGatewayClientPrefEnabled();
+        boolean exitRoutingStartup = isGatewayClientStartup || mSettings.socks5_enabled;
+        String fallbackDnsV4 = exitRoutingStartup
+                ? resolveExitSafeDnsV4(mPrefs)
+                : Prefs.getDnsServerV4(mPrefs);
         if ("9.9.9.9".equals(fallbackDnsV4) || fallbackDnsV4.isEmpty()) fallbackDnsV4 = "1.1.1.1";
         dns_server = fallbackDnsV4;
         mBlockPrivateDns = false;
@@ -503,7 +508,7 @@ public class CaptureService extends VpnService implements Runnable {
             mUnderlyingNetwork = net;
             mMonitoredNetwork = (net != null) ? net.getNetworkHandle() : 0L;
 
-            if (Prefs.useSystemDns(mPrefs) || mSettings.root_capture) {
+            if (!exitRoutingStartup && (Prefs.useSystemDns(mPrefs) || mSettings.root_capture)) {
                 dns_server = (cm != null && net != null) ? Utils.getDnsServer(cm, net) : null;
                 if (dns_server == null)
                     dns_server = fallbackDnsV4;
@@ -572,16 +577,21 @@ public class CaptureService extends VpnService implements Runnable {
 
         boolean isGatewayClient = mPrefs.getBoolean(com.kotsafe.security.p2p.GatewayPreferenceKeys.CLIENT_ENABLED,
                 mPrefs.getBoolean(Prefs.PREF_P2P_EXIT_NODE_CLIENT_ENABLED, false));
+        boolean hybridGateway = isGatewayClient && !com.kotsafe.security.p2p.RelayPolicy.standard();
+        if (hybridGateway && mSettings.tls_decryption) {
+            Log.e(TAG, "Local TLS interception conflicts with required paired relay");
+            mHandler.post(() -> Utils.showToastLong(this, R.string.gateway_status_disconnected));
+            return abortStart();
+        }
         if (isGatewayClient) {
             mSettings.socks5_enabled = true;
             mSettings.socks5_proxy_address = "127.0.0.1";
             mSettings.socks5_proxy_port = 8095;
             mSettings.block_quic_mode = Prefs.BlockQuicMode.ALWAYS;
             mSettings.ip_mode = Prefs.IpMode.BOTH;
-            if (dns_server == null || "9.9.9.9".equals(dns_server)
-                    || dns_server.startsWith("192.168.") || dns_server.startsWith("10.") || dns_server.startsWith("172.")) {
-                dns_server = "1.1.1.1";
-            }
+            dns_server = resolveExitSafeDnsV4(mPrefs);
+        } else if (mSettings.socks5_enabled) {
+            dns_server = resolveExitSafeDnsV4(mPrefs);
         }
 
         mSocks5Address = "";
@@ -615,7 +625,9 @@ public class CaptureService extends VpnService implements Runnable {
                     com.kotsafe.security.model.BackendProvider provider =
                             com.kotsafe.security.model.backend.BackendProviderFactory.getConfigured(this);
                     String backendToken = mPrefs.getString(Prefs.PREF_P2P_BACKEND_PAIRING, "");
-                    boolean killSwitch = mPrefs.getBoolean(com.kotsafe.security.p2p.GatewayPreferenceKeys.KILL_SWITCH, true);
+                    boolean killSwitch = hybridGateway || mPrefs.getBoolean(com.kotsafe.security.p2p.GatewayPreferenceKeys.KILL_SWITCH, true);
+                    if (hybridGateway && !(provider instanceof com.kotsafe.security.model.backend.CustomHttpProvider))
+                        return abortStart();
 
                     if (isGatewayClient) {
                         String bundleUri = mPrefs.getString(com.kotsafe.security.p2p.GatewayPreferenceKeys.PAIRING_BUNDLE, "");
@@ -635,7 +647,7 @@ public class CaptureService extends VpnService implements Runnable {
                         com.kotsafe.security.model.backend.CustomHttpProvider.ensureCipherConfigured(this);
                         try {
                             int bound = provider.startRelayLoopback(backendToken, mSocks5Port);
-                            if (bound == 0 && isGatewayClient && killSwitch) {
+                            if ((bound == 0 || (hybridGateway && bound != mSocks5Port)) && isGatewayClient && killSwitch) {
                                 Log.e(TAG, "Personal Gateway relay loopback failed to bind; kill switch active - aborting capture to prevent leak");
                                 mHandler.post(() -> Utils.showToastLong(this, R.string.gateway_status_disconnected));
                                 return abortStart();
@@ -727,10 +739,12 @@ public class CaptureService extends VpnService implements Runnable {
                                                  // FIX C-002: site-local was previously unrouted,
                                                  // allowing apps to bypass the VPN firewall.
 
-                try {
-                    builder.addDnsServer(InetAddress.getByName(Prefs.getDnsServerV6(mPrefs)));
-                } catch (UnknownHostException | IllegalArgumentException e) {
-                    Log.w(TAG, "Could not set IPv6 DNS server");
+                if (!mSettings.socks5_enabled) {
+                    try {
+                        builder.addDnsServer(InetAddress.getByName(Prefs.getDnsServerV6(mPrefs)));
+                    } catch (UnknownHostException | IllegalArgumentException e) {
+                        Log.w(TAG, "Could not set IPv6 DNS server");
+                    }
                 }
             } else {
                 // Trap IPv6 into VPN tunnel to prevent external bypass leak when IPv4-only is selected;
@@ -1117,8 +1131,10 @@ public class CaptureService extends VpnService implements Runnable {
                         return kotlin.Unit.INSTANCE;
                     },
                     newDns -> {
-                        dns_server = newDns;
-                        setDnsServer(dns_server);
+                        if (!isExitRoutingActive()) {
+                            dns_server = newDns;
+                            setDnsServer(dns_server);
+                        }
                         return kotlin.Unit.INSTANCE;
                     },
                     blocked -> {
@@ -1131,9 +1147,12 @@ public class CaptureService extends VpnService implements Runnable {
                         return kotlin.Unit.INSTANCE;
                     },
                     newDnsV6 -> {
-                        setDnsServerV6(newDnsV6);
+                        if (!isExitRoutingActive()) {
+                            setDnsServerV6(newDnsV6);
+                        }
                         return kotlin.Unit.INSTANCE;
-                    }
+                    },
+                    () -> !isExitRoutingActive()
             );
         }
         mNetworkMonitor.setMonitoredNetworkHandle(mMonitoredNetwork);
@@ -1294,6 +1313,14 @@ public class CaptureService extends VpnService implements Runnable {
             service.mSocks5Address = address != null ? address : "";
             service.mSocks5Port = port;
             service.mSocks5Enabled = (address != null && !address.isEmpty() && port > 0);
+            if (service.mSettings != null) {
+                service.mSettings.socks5_enabled = service.mSocks5Enabled;
+            }
+
+            if (service.mSocks5Enabled) {
+                service.dns_server = resolveExitSafeDnsV4(service.mPrefs);
+                setDnsServer(service.dns_server);
+            }
 
             if (service.mSocks5Enabled && service.mSocks5Port == 8095) {
                 service.ensureClientGatewayLoopbackRunning();
@@ -1735,12 +1762,16 @@ public class CaptureService extends VpnService implements Runnable {
                     bridge.setProtectDelegate(this::protect);
                     bridge.setPrivateDnsBlocked(mSettings.auto_block_private_dns);
                     bridge.setDirectIpBlocked(Prefs.blockDirectIp(mPrefs));
-                    boolean isGatewayClient = mPrefs.getBoolean(com.kotsafe.security.p2p.GatewayPreferenceKeys.CLIENT_ENABLED,
-                            mPrefs.getBoolean(Prefs.PREF_P2P_EXIT_NODE_CLIENT_ENABLED, false));
-                    String customDns = mPrefs.getString(Prefs.PREF_DNS_SERVER_V4, "").trim();
-                    if (customDns.isEmpty() || "9.9.9.9".equals(customDns)
-                            || (isGatewayClient && (customDns.startsWith("192.168.") || customDns.startsWith("10.") || customDns.startsWith("172.")))) {
-                        customDns = (dns_server != null && !dns_server.isEmpty() && !"9.9.9.9".equals(dns_server)) ? dns_server : "1.1.1.1";
+                    boolean isGatewayClient = isGatewayClientPrefEnabled();
+                    String customDns;
+                    if (isGatewayClient || mSettings.socks5_enabled) {
+                        customDns = resolveExitSafeDnsV4(mPrefs);
+                        dns_server = customDns;
+                    } else {
+                        customDns = mPrefs.getString(Prefs.PREF_DNS_SERVER_V4, "").trim();
+                        if (customDns.isEmpty() || "9.9.9.9".equals(customDns)) {
+                            customDns = (dns_server != null && !dns_server.isEmpty() && !"9.9.9.9".equals(dns_server)) ? dns_server : "1.1.1.1";
+                        }
                     }
                     bridge.setCustomDns(customDns);
                     if (mPcapUri != null && "file".equalsIgnoreCase(mPcapUri.getScheme())) {
@@ -1764,7 +1795,9 @@ public class CaptureService extends VpnService implements Runnable {
                         sendServiceStatus("stopped");
                     } else {
                         sendServiceStatus("started");
-                        new Thread(this::loadFeedPolicy, "KotEngineBlacklistLoader").start();
+                        mFeedPolicyApplied = false;
+                        mLastFeedSignature = null;
+                        reloadBlacklists();
                         if (mSocks5Enabled && mSocks5Address != null && !mSocks5Address.isEmpty() && mSocks5Port > 0) {
                             bridge.setSocks5Proxy(mSocks5Address, mSocks5Port);
                         }
@@ -2190,6 +2223,8 @@ public class CaptureService extends VpnService implements Runnable {
         // notify the observers
         // NOTE: new subscribers will receive the STOPPED status right after their registration
         serviceStatus.postValue(cur_status);
+        boolean started = cur_status == ServiceStatus.STARTED;
+        com.kotsafe.security.ai.ProtectionTimeline.record(this, started, started && mFirewallSupported && mFirewallEnabled);
 
         if(cur_status == ServiceStatus.STARTED) {
             if(mMalwareDetectionEnabled)
@@ -2571,6 +2606,7 @@ public class CaptureService extends VpnService implements Runnable {
 
         INSTANCE.mFirewallEnabled = enabled;
         nativeSetFirewallEnabled(enabled);
+        com.kotsafe.security.ai.ProtectionTimeline.record(INSTANCE, isServiceActive(), isFirewallRunning());
         INSTANCE.reloadBlocklist();
         INSTANCE.reloadFirewallWhitelist();
     }
@@ -2676,6 +2712,46 @@ public class CaptureService extends VpnService implements Runnable {
         } catch (Throwable ignored) {}
     }
 
+    private boolean isGatewayClientPrefEnabled() {
+        return mPrefs != null && mPrefs.getBoolean(
+                com.kotsafe.security.p2p.GatewayPreferenceKeys.CLIENT_ENABLED,
+                mPrefs.getBoolean(Prefs.PREF_P2P_EXIT_NODE_CLIENT_ENABLED, false));
+    }
+
+    private boolean isExitRoutingActive() {
+        return (mSettings != null && mSettings.socks5_enabled) || isGatewayClientPrefEnabled();
+    }
+
+    static boolean isPublicIpv4DnsCandidate(String ip) {
+        if (ip == null) return false;
+        String trimmed = ip.trim();
+        if (trimmed.isEmpty() || "9.9.9.9".equals(trimmed)) return false;
+        String[] parts = trimmed.split("\\.");
+        if (parts.length != 4) return false;
+        int[] o = new int[4];
+        for (int i = 0; i < 4; i++) {
+            if (parts[i].isEmpty() || parts[i].length() > 3) return false;
+            try {
+                o[i] = Integer.parseInt(parts[i]);
+            } catch (NumberFormatException e) {
+                return false;
+            }
+            if (o[i] < 0 || o[i] > 255) return false;
+        }
+        if (o[0] == 0 || o[0] == 10 || o[0] == 127 || o[0] >= 224) return false;
+        if (o[0] == 100 && o[1] >= 64 && o[1] <= 127) return false;
+        if (o[0] == 169 && o[1] == 254) return false;
+        if (o[0] == 172 && o[1] >= 16 && o[1] <= 31) return false;
+        if (o[0] == 192 && o[1] == 168) return false;
+        return true;
+    }
+
+    static String resolveExitSafeDnsV4(SharedPreferences prefs) {
+        if (prefs == null) return "1.1.1.1";
+        String configured = prefs.getString(Prefs.PREF_DNS_SERVER_V4, "").trim();
+        return isPublicIpv4DnsCandidate(configured) ? configured : "1.1.1.1";
+    }
+
     private static void setDnsServer(String server) {
         try {
             com.kotsafe.security.engine.KotEngineBridge.getInstance().setCustomDns(server);
@@ -2736,29 +2812,69 @@ public class CaptureService extends VpnService implements Runnable {
     }
 
     private final Object mFeedPolicyLock = new Object();
+    private final java.util.concurrent.atomic.AtomicBoolean mFeedLoadInFlight = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile String mLastFeedSignature = null;
+    private volatile boolean mFeedPolicyApplied = false;
 
     private static void reloadBlacklists() {
         CaptureService service = INSTANCE;
-        if (service != null) new Thread(service::loadFeedPolicy, "KotEngineBlacklistLoader").start();
+        if (service == null || !com.kotsafe.security.engine.KotEngineBridge.getInstance().isInitialized()) return;
+        if (!service.mFeedLoadInFlight.compareAndSet(false, true)) return;
+        Thread loader = new Thread(() -> {
+            try {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+            } catch (Throwable ignored) {}
+            try {
+                service.loadFeedPolicy();
+            } finally {
+                service.mFeedLoadInFlight.set(false);
+            }
+        }, "KotEngineBlacklistLoader");
+        loader.setPriority(Thread.MIN_PRIORITY);
+        loader.start();
+    }
+
+    private String computeFeedSignature(File[] files, boolean enabled) {
+        if (!enabled) return "disabled";
+        if (files == null || files.length == 0) return "empty";
+        java.util.List<File> sorted = new java.util.ArrayList<>();
+        for (File f : files) {
+            if (f != null && f.isFile() && f.getName().endsWith(".txt")) sorted.add(f);
+        }
+        java.util.Collections.sort(sorted, (a, b) -> a.getName().compareTo(b.getName()));
+        StringBuilder sb = new StringBuilder("enabled:");
+        for (File f : sorted) {
+            sb.append(f.getName()).append(':').append(f.length()).append(':').append(f.lastModified()).append(';');
+        }
+        return sb.toString();
     }
 
     private boolean loadFeedPolicy() {
         synchronized (mFeedPolicyLock) {
             if (INSTANCE != this || mStopping) return false;
-            MatchList.ListDescriptor feed = new MatchList.ListDescriptor();
-            java.util.List<Blacklists.NativeBlacklistStatus> loaded = new java.util.ArrayList<>();
+            com.kotsafe.security.engine.KotEngineBridge bridge = com.kotsafe.security.engine.KotEngineBridge.getInstance();
+            if (!bridge.isInitialized()) return false;
+            File[] files = null;
             if (mMalwareDetectionEnabled) {
                 File directory = new File(getFilesDir(), "malware_bl");
-                File[] files = directory.listFiles();
+                files = directory.listFiles();
                 if (files == null) {
                     Log.w(TAG, "Malware feeds unavailable; retaining the last applied feed policy");
                     return false;
                 }
+            }
+            String signature = computeFeedSignature(files, mMalwareDetectionEnabled);
+            if (mFeedPolicyApplied && signature.equals(mLastFeedSignature)) {
+                return true;
+            }
+            MatchList.ListDescriptor feed = new MatchList.ListDescriptor();
+            java.util.List<Blacklists.NativeBlacklistStatus> loaded = new java.util.ArrayList<>();
+            if (mMalwareDetectionEnabled) {
                 try {
                     for (File file : files) {
                         if (!file.isFile() || !file.getName().endsWith(".txt")) continue;
                         int before = feed.hosts.size() + feed.ips.size();
-                        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(file))) {
+                        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(file), 65536)) {
                             String line;
                             while ((line = reader.readLine()) != null) {
                                 if (mStopping) return false;
@@ -2775,10 +2891,31 @@ public class CaptureService extends VpnService implements Runnable {
                     return false;
                 }
             }
-            // Feed ownership is independent of manual firewall/allowlist settings.
-            boolean applied = applyPolicy(2, mMalwareDetectionEnabled, feed);
-            if (applied) notifyBlacklistsLoaded(loaded.toArray(new Blacklists.NativeBlacklistStatus[0]));
+            // Feed entries are already validated and normalized by FirewallRuleParser.feedLine().
+            boolean applied = applyValidatedFeedPolicy(mMalwareDetectionEnabled, feed);
+            if (applied) {
+                mLastFeedSignature = signature;
+                mFeedPolicyApplied = true;
+                notifyBlacklistsLoaded(loaded.toArray(new Blacklists.NativeBlacklistStatus[0]));
+            }
             return applied;
+        }
+    }
+
+    private static boolean applyValidatedFeedPolicy(boolean enabled, MatchList.ListDescriptor feed) {
+        try {
+            com.kotsafe.security.engine.KotEngineBridge bridge = com.kotsafe.security.engine.KotEngineBridge.getInstance();
+            if (!bridge.isInitialized()) return false;
+            boolean applied = bridge.replaceFirewallRules(
+                    2, enabled, new int[0],
+                    feed.hosts.toArray(new String[0]),
+                    feed.ips.toArray(new String[0]));
+            if (!applied) throw new IllegalStateException("Native policy replacement failed");
+            return true;
+        } catch (Exception | LinkageError error) {
+            Log.e(TAG, "Feed policy update failed; previous rules retained: " + error.getMessage());
+            if (INSTANCE != null) INSTANCE.reportError("Firewall update failed; previous rules retained. Review your settings.");
+            return false;
         }
     }
 
@@ -2793,6 +2930,8 @@ public class CaptureService extends VpnService implements Runnable {
 
     private static boolean applyPolicy(int source, boolean enabled, MatchList.ListDescriptor rules) {
         try {
+            com.kotsafe.security.engine.KotEngineBridge bridge = com.kotsafe.security.engine.KotEngineBridge.getInstance();
+            if (!bridge.isInitialized()) return false;
             if (rules == null || !rules.countries.isEmpty() || !rules.allowlists.isEmpty()) {
                 throw new IllegalArgumentException("Unsupported country or nested policy rules");
             }
@@ -2813,7 +2952,7 @@ public class CaptureService extends VpnService implements Runnable {
                 if (normalized == null) throw new IllegalArgumentException("Invalid IP rule");
                 ips.add(normalized);
             }
-            boolean applied = com.kotsafe.security.engine.KotEngineBridge.getInstance().replaceFirewallRules(
+            boolean applied = bridge.replaceFirewallRules(
                     source, enabled, uids, hosts.toArray(new String[0]), ips.toArray(new String[0]));
             if (!applied) throw new IllegalStateException("Native policy replacement failed");
             return true;

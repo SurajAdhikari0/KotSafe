@@ -306,6 +306,7 @@ public final class GatewayTelemetry {
     private volatile boolean inactiveWarningDismissed = false;
 
     public synchronized void setHostOnline(boolean online) {
+        boolean changed = (this.hostOnline != online) || (online && this.hostExplicitlyOffline);
         this.hostOnline = online;
         if (online) {
             this.hostExplicitlyOffline = false;
@@ -315,8 +316,10 @@ public final class GatewayTelemetry {
             this.hostExplicitlyOffline = true;
             this.latencyMs = -1;
         }
-        com.kotsafe.security.Log.i("GatewayTelemetry", "Host online changed: " + online);
-        notifyChanged();
+        if (changed) {
+            com.kotsafe.security.Log.i("GatewayTelemetry", "Host online changed: " + online);
+            notifyChanged();
+        }
     }
 
     public synchronized boolean isHostInactiveWarning() {

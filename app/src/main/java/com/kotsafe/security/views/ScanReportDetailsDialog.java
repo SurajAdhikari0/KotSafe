@@ -17,6 +17,10 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.kotsafe.security.R;
+import com.kotsafe.security.ai.ChatGptDeviceSession;
+import com.kotsafe.security.ai.ChatGptAccessSettings;
+import com.kotsafe.security.ai.ScanReportHandoff;
+import com.kotsafe.security.fragments.prefs.ChatGptSettingsFragment;
 import com.kotsafe.security.Utils;
 import com.kotsafe.security.model.ScanReportEntry;
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
@@ -84,13 +88,32 @@ public class ScanReportDetailsDialog extends BottomSheetDialogFragment {
         TextView tvSummary = view.findViewById(R.id.report_summary_text);
         MaterialButton btnClose = view.findViewById(R.id.report_btn_close);
 
+        View explain = view.findViewById(R.id.report_explain_chatgpt);
+        android.content.Context context = requireContext();
+        if (new ChatGptDeviceSession(context).isPaired()
+                && new ChatGptAccessSettings(context).isSelected(ChatGptAccessSettings.Capability.REPORTS)) {
+            explain.setVisibility(View.VISIBLE);
+            explain.setOnClickListener(v -> {
+                try {
+                    String ref = ScanReportHandoff.create(context, mReport);
+                    String prompt = "Use KotSafe to explain my scan report. Report reference: " + ref;
+                    android.content.ClipboardManager clipboard = context.getSystemService(android.content.ClipboardManager.class);
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("KotSafe scan request", prompt));
+                    android.widget.Toast.makeText(context, "Paste the copied request in ChatGPT within 10 minutes.", android.widget.Toast.LENGTH_LONG).show();
+                    startActivity(ChatGptSettingsFragment.createChatGptLaunchIntent(context));
+                } catch (Exception unavailable) {
+                    android.widget.Toast.makeText(context, "Unable to open the report in ChatGPT.", android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
         // Header
         String tierName = mReport.scanMode != null ? mReport.scanMode : "DEEP";
         tvTitle.setText("🛡️ " + tierName + " Scan Audit Report");
 
         SimpleDateFormat sdf = new SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault());
         String timeStr = sdf.format(new Date(mReport.timestamp));
-        String triggerStr = mReport.isBackground ? "⚙️ Automatic Daily Background" : "👤 Manual Interactive";
+        String triggerStr = mReport.isBackground ? "⚙️ Background" : "👤 Manual Interactive";
         tvTimestamp.setText(timeStr + " • " + triggerStr);
 
         if (mReport.isBackground) {
@@ -102,7 +125,7 @@ public class ScanReportDetailsDialog extends BottomSheetDialogFragment {
         }
 
         // Score & Verdict
-        tvScore.setText(String.valueOf(mReport.securityScore));
+        tvScore.setText(com.kotsafe.security.model.AssessmentPolicy.scoreText(mReport));
         if (mReport.threatsDetected > 0) {
             cardVerdict.setStrokeColor(0xFFF85149);
             cardVerdict.setCardBackgroundColor(0x1AF85149);
@@ -111,7 +134,7 @@ public class ScanReportDetailsDialog extends BottomSheetDialogFragment {
             iconShield.setImageTintList(ColorStateList.valueOf(0xFFF85149));
             tvVerdictTitle.setText("⚠️ Threats Require Attention");
             tvVerdictDesc.setText(mReport.threatsDetected + " confirmed threat(s) / suspicious artifacts identified.");
-        } else if (mReport.suspiciousDetected > 0 || mReport.securityScore < 80) {
+        } else if (mReport.suspiciousDetected > 0 || (mReport.hasCoverage() && mReport.securityScore < 80)) {
             cardVerdict.setStrokeColor(0xFFF0B429);
             cardVerdict.setCardBackgroundColor(0x1AF0B429);
             tvScore.setTextColor(0xFFF0B429);
@@ -119,21 +142,29 @@ public class ScanReportDetailsDialog extends BottomSheetDialogFragment {
             iconShield.setImageTintList(ColorStateList.valueOf(0xFFF0B429));
             tvVerdictTitle.setText("⚡ Suspicious Items Monitored");
             tvVerdictDesc.setText(mReport.suspiciousDetected + " low-risk/suspicious indicators tracked.");
+        } else if (!mReport.hasCoverage()) {
+            cardVerdict.setStrokeColor(0xFFF0B429);
+            cardVerdict.setCardBackgroundColor(0x1AF0B429);
+            tvScore.setText("—");
+            tvVerdictTitle.setText("Coverage unknown");
+            tvVerdictDesc.setText("No scanned items recorded. Run a new scan.");
         } else {
             cardVerdict.setStrokeColor(0xFF2EA44F);
             cardVerdict.setCardBackgroundColor(0x1A2EA44F);
             tvScore.setTextColor(0xFF2EA44F);
             iconShield.setImageResource(R.drawable.ic_shield);
             iconShield.setImageTintList(ColorStateList.valueOf(0xFF2EA44F));
-            tvVerdictTitle.setText("Clean & Protected");
-            tvVerdictDesc.setText("Zero malware, spyware, C2 intrusions, or corrupted split APKs.");
+            tvVerdictTitle.setText("No threats detected in scanned items");
+            tvVerdictDesc.setText(mReport.packagesScanned == 0
+                    ? "This scan checked zero installed apps."
+                    : "See the scan coverage below for the items checked.");
         }
 
         // Telemetry values
         valApps.setText(mReport.packagesScanned + " packages");
         valSplits.setText(mReport.splitsScanned + " split APKs");
         valStorage.setText(mReport.storageScanned + " files");
-        valNetwork.setText((mReport.ipsScanned + mReport.urlsScanned) + " endpoints");
+        valNetwork.setText(getString(R.string.scan_network_coverage, mReport.ipsScanned, mReport.urlsScanned));
 
         if (mReport.durationMs > 0) {
             double secs = mReport.durationMs / 1000.0;
@@ -143,7 +174,7 @@ public class ScanReportDetailsDialog extends BottomSheetDialogFragment {
         }
 
         if (mReport.summary != null && !mReport.summary.isEmpty()) {
-            tvSummary.setText(mReport.summary);
+            tvSummary.setText(mReport.summary + (mReport.coverageNotes == null ? "" : "\n" + mReport.coverageNotes));
         }
 
         // AI Final Layer Threat Verification

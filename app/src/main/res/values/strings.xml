@@ -1354,5 +1354,6 @@ While KotSafe incorporates state-of-the-art anomaly heuristics, threat blocklist
     <string name="restart">Restart</string>
     <string name="capture_interface_restart_notice">Capture interface set to %1$s. Restart VPN capture to bind to this interface.</string>
     <string name="restarting_vpn">Restarting VPN capture…</string>
+    <string name="scan_network_coverage">%1$d IPs · %2$d URLs</string>
 </resources>
 

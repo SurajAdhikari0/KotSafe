@@ -309,8 +309,26 @@ public class CloudSyncManager {
         sendHeartbeat();
     }
 
+    public static final class DiscoveredExitNode {
+        public final String deviceId;
+        public final String model;
+        public final String pairingBundle;
+        public final String exitIp;
+        public final String countryCode;
+
+        public DiscoveredExitNode(String deviceId, String model, String pairingBundle, String exitIp, String countryCode) {
+            this.deviceId = deviceId;
+            this.model = model;
+            this.pairingBundle = pairingBundle;
+            this.exitIp = exitIp != null ? exitIp : "";
+            this.countryCode = countryCode != null ? countryCode : "";
+        }
+    }
+
     public interface SameAccountExitNodeDiscoveryListener {
         void onDiscovered(String deviceId, String model, String pairingBundle, String exitIp);
+
+        default void onDiscoveredAll(List<DiscoveredExitNode> nodes) {}
 
         void onDiscoveryCleared();
     }
@@ -444,7 +462,7 @@ public class CloudSyncManager {
                         return;
                     }
 
-                    boolean foundOther = false;
+                    List<DiscoveredExitNode> discovered = new ArrayList<>();
                     for (DocumentSnapshot doc : snapshots.getDocuments()) {
                         String devId = doc.getString("deviceId");
                         if (devId == null || devId.isEmpty())
@@ -464,19 +482,20 @@ public class CloudSyncManager {
                                 model = "KotSafe Device";
                             }
                             String exitIp = doc.getString("exitNodeIp");
-                            final String fModel = model;
-                            final String fBundle = bundle;
-                            final String fDevId = devId;
-                            final String fExitIp = exitIp != null ? exitIp : "";
-                            new Handler(Looper.getMainLooper())
-                                    .post(() -> listener.onDiscovered(fDevId, fModel, fBundle, fExitIp));
-                            foundOther = true;
-                            break;
+                            String cc = doc.getString("countryCode");
+                            discovered.add(new DiscoveredExitNode(devId, model, bundle, exitIp, cc));
                         }
                     }
 
-                    if (!foundOther) {
-                        new Handler(Looper.getMainLooper()).post(listener::onDiscoveryCleared);
+                    Handler mainHandler = new Handler(Looper.getMainLooper());
+                    if (discovered.isEmpty()) {
+                        mainHandler.post(listener::onDiscoveryCleared);
+                    } else {
+                        DiscoveredExitNode first = discovered.get(0);
+                        mainHandler.post(() -> {
+                            listener.onDiscovered(first.deviceId, first.model, first.pairingBundle, first.exitIp);
+                            listener.onDiscoveredAll(discovered);
+                        });
                     }
                 });
     }
@@ -542,8 +561,9 @@ public class CloudSyncManager {
             Map<String, Object> details) {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
+            if (db == null) return;
             FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-            if (db == null || user == null)
+            if (user == null)
                 return;
 
             String uid = user.getUid();
@@ -1308,8 +1328,9 @@ public class CloudSyncManager {
     public void syncFirewallRule(String target, String ruleType, String action, String category) {
         mExecutor.execute(() -> {
             FirebaseFirestore db = getDb();
+            if (db == null || target == null) return;
             FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-            if (db == null || user == null || target == null)
+            if (user == null)
                 return;
 
             String uid = user.getUid();

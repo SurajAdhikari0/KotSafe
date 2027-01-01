@@ -23,7 +23,7 @@ async def test_soc_tools_roundtrip_and_parameter_validation(env):
         ) as client:
             caps = ("status", "traffic", "reports", "threat_intelligence", "firewall")
             actions = sorted(ACTION_CAPABILITY)
-            assert len(Poll(permissions=list(caps), supported_actions=actions).supported_actions) == 15
+            assert Poll(permissions=list(caps), supported_actions=actions).supported_actions == actions
             creds = env.pair("alice", caps=caps, actions=actions)
             dev_hdr = {"Authorization": "Bearer " + creds["device_token"]}
             mcp_hdr = {
@@ -81,3 +81,32 @@ async def test_soc_tools_roundtrip_and_parameter_validation(env):
                     "reason": "C2 domain", "request_id": "soc-contain-00001"}},
             }))
             assert contain_op["status"] == "QUEUED"
+
+
+@pytest.mark.parametrize(("action", "cap", "extra"), [
+    ("get_detection_engine_status", "status", {}),
+    ("get_incident_timeline", "traffic", {}),
+    ("get_false_positive_statistics", "traffic", {}),
+    ("investigate_security_finding", "traffic", {"incident_id": "a" * 64}),
+    ("get_incident_evidence", "traffic", {"incident_id": "a" * 64}),
+    ("get_application_integrity", "traffic", {"incident_id": "a" * 64}),
+    ("get_tls_fingerprint_history", "traffic", {"incident_id": "a" * 64}),
+    ("get_threat_confidence", "traffic", {"incident_id": "a" * 64}),
+    ("reanalyze_security_finding", "traffic", {"incident_id": "a" * 64}),
+    ("submit_false_positive_feedback", "traffic", {"incident_id": "a" * 64}),
+    ("get_protection_timeline", "status", {}),
+    ("get_shared_scan_report", "reports", {"report_ref": "67257a17-435e-4851-a884-780db8f38a9a"}),
+])
+def test_history_and_report_reference_are_delivered_with_scoped_access(env, action, cap, extra):
+    from test_protocol import run, call, unpack
+
+    async def scenario(client):
+        device = env.pair(caps=(cap,), actions=(action,))["device_id"]
+        args = {"device_id": device, "request_id": "test-history-report-0001", **extra}
+        response = await call(client, env, action, args, token=env.token(scope="kotsafe:" + cap))
+        assert unpack(response)["status"] == "QUEUED"
+        cmd = env.store.poll(device, [cap], [action])["command"]
+        assert cmd["action"] == action
+        assert cmd["parameters"] == extra
+
+    run(env, scenario)
